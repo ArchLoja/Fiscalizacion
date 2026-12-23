@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12345a">
+  <meta name="description" content="Registro diario y consulta de la fiscalización del depósito La Toma.">
+  <title>Fiscalización · Registro y consulta</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./assets/fiscalizacion-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/fiscalizacion-apple.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-mark" aria-hidden="true">FP</div>
+      <div>
+        <p class="eyebrow">DEPÓSITO LA TOMA</p>
+        <h1>Fiscalización</h1>
+        <p class="header-subtitle">Registro diario y consulta por mes</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="toolbar">
+      <div id="connectionStatus" class="status">Comprobando conexión…</div>
+      <div class="toolbar-right">
+        <label class="month-picker">
+          <span>Mes</span>
+          <select id="monthSelect" aria-label="Mes que desea ver"></select>
+        </label>
+        <button id="refreshButton" class="button button-light" type="button">↻ Sincronizar</button>
+      </div>
+    </div>
+    <p id="dataInfo" class="data-info" aria-live="polite"></p>
+
+    <!-- MENÚ -->
+    <section id="homeView" class="panel view">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow eyebrow-blue">MENÚ PRINCIPAL</p>
+          <h2>¿Qué desea hacer?</h2>
+          <p class="muted">El registro solo está disponible para el mes en curso. Los meses cerrados quedan para consulta.</p>
+        </div>
+      </div>
+      <div class="module-grid">
+        <button class="module-card module-card-strong" type="button" data-view="movimientos">
+          <span class="module-icon">1</span>
+          <span class="module-copy"><strong>MOVIMIENTOS LA TOMA</strong><small>Subir el informe: existencias, ingresos y Ecopaís</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card module-card-strong" type="button" data-view="despachos">
+          <span class="module-icon">2</span>
+          <span class="module-copy"><strong>DESPACHO DIARIO</strong><small>Subir el documento: gasolineras, transferencias e industriales</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="nuevo">
+          <span class="module-icon">+</span>
+          <span class="module-copy"><strong>Agregar gasolinera o industria</strong><small>Crea su fila en el Google Sheet, con fórmulas y totales</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="dia">
+          <span class="module-icon">D</span>
+          <span class="module-copy"><strong>Resumen por fechas</strong><small>Todo lo registrado y calculado en una fecha o entre dos fechas</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="gasolineras">
+          <span class="module-icon">G</span>
+          <span class="module-copy"><strong>Gasolineras</strong><small>Despachos por estación, día por día</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="industriales">
+          <span class="module-icon">I</span>
+          <span class="module-copy"><strong>Clientes industriales</strong><small>Despachos por cliente, RUC o comercializadora</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="actas">
+          <span class="module-icon">A</span>
+          <span class="module-copy"><strong>Diferencias de actas</strong><small>Accuload contra facturado, día por día</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="mes">
+          <span class="module-icon">M</span>
+          <span class="module-copy"><strong>Resumen del mes</strong><small>Tabla diaria, balance y resumen de consumo</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- REGISTRO -->
+    <section id="registroView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">REGISTRO DIARIO</p>
+          <h2 id="registroTitle"></h2>
+          <p id="registroText" class="muted"></p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+
+      <div id="registroNota" class="notice hidden"></div>
+
+      <div id="registroBody">
+        <div class="form-row">
+          <label class="field">
+            <span>Clave de registro</span>
+            <input id="regKey" type="password" autocomplete="current-password" placeholder="Clave">
+          </label>
+          <label class="check">
+            <input id="regRemember" type="checkbox"> Recordar en este dispositivo
+          </label>
+        </div>
+
+        <div class="esc-subir">
+          <label class="button button-light">📎 Subir escaneado<input id="escArchivo" type="file" accept="application/pdf,image/*"></label>
+          <span class="muted-small">PDF o foto. Se lee en este dispositivo; el archivo no se envía ni se guarda.</span>
+        </div>
+        <div id="escPanel" class="esc-panel hidden">
+          <div class="esc-barra">
+            <strong id="escNombre"></strong>
+            <button id="escAnterior" class="button button-outline button-small" type="button" aria-label="Página anterior">‹</button>
+            <span id="escPagina" class="muted-small"></span>
+            <button id="escSiguiente" class="button button-outline button-small" type="button" aria-label="Página siguiente">›</button>
+            <button id="escMenos" class="button button-outline button-small" type="button" aria-label="Alejar">−</button>
+            <button id="escMas" class="button button-outline button-small" type="button" aria-label="Acercar">+</button>
+            <button id="escGirar" class="button button-outline button-small" type="button">⟳ Girar</button>
+            <button id="escQuitar" class="button button-danger button-small" type="button">Quitar</button>
+          </div>
+          <p id="escEstado" class="muted-small" role="status"></p>
+          <div id="escProgreso" class="esc-progreso hidden">
+            <progress id="escBarra" max="100" value="0" aria-label="Avance de la lectura"></progress>
+            <span id="escPorcentaje">0 %</span>
+          </div>
+          <div class="esc-visor"><div id="escHoja" class="esc-hoja"></div></div>
+          <div id="escInforme"></div>
+        </div>
+
+        <details class="danger-zone">
+          <summary>Cierre de mes</summary>
+          <p class="muted">El cierre se hace solo apenas empieza el día 2 de cada mes (00:00), porque el día 1 todavía se registra el último día del mes anterior. Use este botón únicamente si necesita cerrar antes.
+            Se guarda una copia del mes en la carpeta Histórico de Drive y el archivo queda listo para el mes siguiente.</p>
+          <button id="closeMonthButton" class="button button-danger" type="button">Cerrar el mes ahora</button>
+        </details>
+      </div>
+    </section>
+
+    <!-- NUEVA GASOLINERA O INDUSTRIA -->
+    <section id="nuevoView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">REGISTRO</p>
+          <h2>Agregar gasolinera o industria</h2>
+          <p class="muted">Se crea en el Google Sheet dentro de su comercializadora, con el mismo formato y sumada en los totales. Los campos con * son obligatorios.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <form id="nuevoForm" autocomplete="off">
+        <div class="form-row">
+          <label class="field">
+            <span>¿Qué va a agregar?</span>
+            <select id="nuevoTipo"><option value="gasolineras">Gasolinera</option><option value="industriales">Industria</option></select>
+          </label>
+          <label class="field">
+            <span>Clave de registro</span>
+            <input id="nueKey" type="password" autocomplete="current-password" placeholder="Clave">
+          </label>
+          <label class="check">
+            <input id="nueRemember" type="checkbox"> Recordar en este dispositivo
+          </label>
+        </div>
+        <div id="nuevoCampos" class="group-grid"></div>
+        <div class="form-actions"><button id="nuevoGuardar" class="button button-primary" type="submit">Agregar al Google Sheet</button></div>
+      </form>
+    </section>
+
+    <!-- RESUMEN DEL DÍA -->
+    <section id="diaView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2>Resumen por fechas</h2>
+          <p class="muted">Elija un día (misma fecha en las dos casillas) o un bloque de fechas del mes elegido.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <div id="diaContent" class="results"></div>
+    </section>
+
+    <!-- GASOLINERAS / INDUSTRIALES -->
+    <section id="buscarView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p id="buscarEyebrow" class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2 id="buscarTitle">Buscar</h2>
+          <p id="buscarDescription" class="muted"></p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <form id="searchForm" class="search-form">
+        <label for="searchInput">Dato que desea buscar</label>
+        <input id="searchInput" type="search" autocomplete="off">
+        <div class="search-actions">
+          <button class="button button-primary" type="submit">Buscar</button>
+          <button id="clearButton" class="button button-outline" type="button">Limpiar</button>
+          <button id="listAllButton" class="button button-light" type="button">Ver todos con despachos</button>
+        </div>
+      </form>
+      <div class="results-toolbar">
+        <span id="resultCount" class="result-count">Escriba un dato y pulse Buscar.</span>
+      </div>
+      <div id="buscarResults" class="results"></div>
+    </section>
+
+    <!-- DIFERENCIAS DE ACTAS -->
+    <section id="actasView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2 id="actasTitle">Diferencias de actas</h2>
+          <p class="muted">Se calcula sola con lo registrado en Mov. Ecopaís, Ingresos y despachos e Industriales. Diferencia = Accuload − facturado.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <div id="actasContent"></div>
+    </section>
+
+    <!-- RESUMEN DEL MES -->
+    <section id="mesView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2 id="mesTitle">Resumen del mes</h2>
+          <p class="muted">Valores diarios principales, balance mensual y resumen de consumo.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <div id="mesContent"></div>
+    </section>
+
+    <div id="message" class="message hidden" role="status"></div>
+  </main>
+
+  <footer>Fiscalización · Depósito La Toma</footer>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+  <script src="./informe.js"></script>
+  <script src="./escaner.js"></script>
+</body>
+</html>
