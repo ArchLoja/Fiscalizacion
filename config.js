@@ -5,5 +5,5 @@
  */
 window.APP_CONFIG = {
   // Google Sheets: FISCALIZACIÓN PETRO (mes en curso)
-  fiscalizacionApi: "https://script.google.com/macros/s/AKfycbyibaJLie58EU9od87q9xZW-5P_lDrA3UU_22vP8utabvupdcq22Wy43HKji3z3h3E/exec"
+  fiscalizacionApi: "https://script.google.com/macros/s/AKfycbyIScd2cDaBgL1EvinqipJoqMkYJlcEGWFgxu6Ayd1_cXLQXDCjMKm15EtL_AdJFIuphg/exec"
 };
