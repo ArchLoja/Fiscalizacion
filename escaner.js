@@ -485,6 +485,7 @@
     };
     const dudas = r.valores.filter((v) => !v.ok).length;
     $("escInforme").innerHTML = `
+      <div id="infVeredicto" role="status"></div>
       ${r.avisos.map((a) => `<div class="notice">⚠️ ${escH(a)}</div>`).join("")}
       ${diario ? bloque("Movimientos", r.fecha, true) + bloque("Stock inicial", r.manana, false) : ""}
       ${r.despachos ? htmlDespachos(r) : ""}
@@ -494,6 +495,7 @@
       </div>`;
     $("escPanel").classList.add("informe");
     if (r.despachos) sumarDespachos();
+    pintarVeredicto();
     if (!diario) {
       const gs = r.despachos.grupos, viajes = gs.reduce((s, g) => s + g.viajes.ECOPAIS.length + g.viajes.DIESEL.length, 0);
       const rev = gs.filter((g) => !g.seguro || !g.ok.ECOPAIS || !g.ok.DIESEL);
@@ -553,6 +555,54 @@
       partes.push(`${nombre}: <strong>${miles.format(s)}</strong> gal` + (isNaN(total) ? "" : Math.abs(total - s) < 0.5 ? " ✓ igual al documento" : ` ⚠ el documento dice ${miles.format(total)}`));
     });
     $("infSumas").innerHTML = partes.join(" · ");
+  }
+
+  /** Dice arriba, en una frase, si lo que hay en pantalla cuadra con el escaneado o qué falta revisar. */
+  function pintarVeredicto() {
+    const r = informe, caja = $("escInforme"), mal = [], bien = [];
+    const plural = (n, uno, varios) => n + " " + (n === 1 ? uno : varios);
+    let tocadas = 0, aMano = 0;
+    if (r.valores.length) {
+      let dudas = 0, vacias = 0;
+      caja.querySelectorAll("input[data-item]").forEach((inp) => {
+        const it = r.items[inp.dataset.item], vacia = inp.value.trim() === "";
+        if (it.recepcion) { if (!vacia) tocadas++; return; }
+        if (it.mano && !it.falta) { if (vacia && it.prev === "") aMano++; return; }
+        if (vacia) vacias++;
+        else if (it.falta || Number(inp.value) !== it.valor) tocadas++;
+        else if (!it.ok) dudas++;
+      });
+      if (vacias) mal.push(plural(vacias, "casilla vacía", "casillas vacías"));
+      if (dudas) mal.push(plural(dudas, "valor sin comprobar", "valores sin comprobar"));
+      bien.push(plural(r.valores.length, "valor leído", "valores leídos"));
+    }
+    if (r.despachos) {
+      const d = r.despachos;
+      let clientes = 0, viajes = 0;
+      d.grupos.forEach((g, i) => {
+        if (!caja.querySelector(`[data-cliente="${i}"]`).value || !(g.seguro || g.visto)) clientes++;
+        PRODS.forEach(([p]) => {
+          viajes += g.viajes[p].length;
+          if (caja.querySelector(`[data-desp="${i}"][data-prod="${p}"]`).value.trim() !== g.viajes[p].join(" + ")) tocadas++;
+        });
+      });
+      if (clientes) mal.push(plural(clientes, "cliente por confirmar", "clientes por confirmar"));
+      PRODS.forEach(([p, nombre]) => {
+        let s = 0;
+        caja.querySelectorAll(`[data-prod="${p}"]`).forEach((i) => { s += (FISC.leerSuma(i.value) || []).reduce((a, x) => a + x, 0); });
+        const de = (k) => (d.sumas[k][p].length ? d.sumas[k][p] : [0]);
+        if (!de("v").some((a) => de("t").some((b) => Math.abs(a + b - s) < 0.5))) mal.push("los galones de " + nombre + " no suman el total del documento");
+      });
+      bien.push(plural(viajes, "viaje", "viajes") + " de " + plural(d.grupos.length, "cliente", "clientes"));
+    }
+    const avisos = r.avisos.length + (r.despachos ? r.despachos.avisos.length : 0);
+    if (avisos) mal.push(plural(avisos, "aviso", "avisos") + " más abajo");
+    const el = $("infVeredicto"), ok = !mal.length;
+    el.className = "veredicto " + (ok && !tocadas ? "bien" : "revisar");
+    el.innerHTML = (ok && !tocadas ? `<strong>✅ Todo está bien: cuadra con el escaneado</strong><span>${bien.join(" y ")}, comprobados con los totales del mismo documento.</span>`
+      : ok ? `<strong>✏️ Lo leído cuadra, pero usted cambió o escribió ${plural(tocadas, "casilla", "casillas")}</strong><span>Compare ${tocadas === 1 ? "esa casilla" : "esas casillas"} con el papel antes de guardar.</span>`
+      : `<strong>⚠️ Todavía no guarde: falta revisar</strong><span>${mal.join(" · ")}.</span>`) +
+      (aMano ? `<span>Falta escribir a mano ${plural(aMano, "casilla que no viene impresa", "casillas que no vienen impresas")} en el informe.</span>` : "");
   }
 
   /** Arma los cambios por tipo, o devuelve un error para mostrar. */
@@ -671,7 +721,7 @@
     const g = informe && informe.despachos && informe.despachos.grupos[e.target.dataset.desp || e.target.dataset.cliente];
     if (g) verEnDocumento(g.ver[e.target.dataset.prod] || g.ver.ECOPAIS || g.ver.DIESEL);
   });
-  $("escInforme").addEventListener("input", (e) => { if (e.target.dataset.desp) sumarDespachos(); });
+  $("escInforme").addEventListener("input", (e) => { if (e.target.dataset.desp) sumarDespachos(); if (informe && informe.items) pintarVeredicto(); });
   $("escInforme").addEventListener("change", (e) => {
     const g = informe && informe.despachos && e.target.dataset.cliente && informe.despachos.grupos[e.target.dataset.cliente];
     if (!g) return;
@@ -680,6 +730,7 @@
     e.target.parentElement.querySelector("small").textContent = "";
     // Se recuerda la elección para el próximo documento.
     if (e.target.value) FISC.aprender(g.id, e.target.value);
+    pintarVeredicto();
   });
   $("escInforme").addEventListener("click", (e) => {
     if (e.target.id === "infGuardar") guardarInforme();
