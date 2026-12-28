@@ -20,6 +20,7 @@
   }
 
   const nums = (l) => l.palabras.map((p) => ({ n: entero(p.t), der: p.x + p.w, caja: p })).filter((x) => x.n !== null);
+  const mediana = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
   const suma = (a) => a.reduce((s, x) => s + x, 0);
 
   function tipoHoja(texto) {
@@ -53,7 +54,12 @@
     const prod = m ? m[1] : /ETANOL/i.test(texto) ? "ET" : /DIESEL/i.test(texto) ? "DP" : /PREMEZ/i.test(texto) ? "PM" : /ECO/i.test(texto) ? "EP" : "";
     const iTot = hoja.lineas.findIndex((l) => /TOTALE/i.test(l.texto));
     if (!prod || iTot < 0) return null;
-    const lt = hoja.lineas[iTot], base = lt.palabras[0].x;
+    const lt = hoja.lineas[iTot];
+    // Inicio de la palabra TOTALES. Una mancha a su izquierda no debe contar, porque correría todas
+    // las columnas: se compara con el final de esa palabra y con la fecha del detalle.
+    const pt = lt.palabras.find((p) => /TOTA/i.test(p.t)) || lt.palabras[0];
+    const pf = hoja.lineas.slice(0, iTot).flatMap((l) => (/PERIODO/i.test(l.texto) ? [] : l.palabras)).find((p) => p.x > 35 && /20\d{6}\W*$/.test(p.t));
+    const base = mediana([pt.x, pt.x + pt.w - 4.4].concat(pf ? [pf.x + pf.w - 41.4] : []));
     // Borde derecho de cada columna, en % del ancho, contado desde la palabra TOTALES.
     const COL = [19.5, 27.3, 35, 60.7, 68.6, 76.4];
     const ubicar = (l) => {
@@ -267,10 +273,18 @@
     hojas.forEach((h) => {
       const deTira = h.tira.map(partir).filter(Boolean), deTexto = h.lineas.map((l) => Object.assign(partir(l) || {}, { l, y: lineaMedia(l) }));
       const usadas = new Set();
+      // Las columnas de texto se ubican desde donde empieza el código de control (mide 5,4 % del ancho): la hoja puede venir corrida.
+      const inicios = deTira.concat(deTexto.filter((x) => x.ic)).map((x) => x.ic.x);
+      const borde = (inicios.length ? mediana(inicios) : 38.1) + 5.4;
+      const textos = (l) => l.palabras.map((p) => {
+        // El lector a veces pega el código con el nombre: "16631135LOS".
+        const m = p.x < borde - 1 && p.x + p.w > borde + 0.5 && p.t.match(/^\W*\d{8}\W*([^\d\W].*)$/);
+        return m ? { t: m[1], x: borde } : p;
+      }).filter((p) => p.x >= borde - 1);
       const fila = (a, b) => {
         const base = a || b, g = (a && a.g) || (b && b.g);
-        const nombre = b ? b.l.palabras.filter((p) => p.x > 43.5 && p.x < 72).map((p) => p.t).join(" ") : "";
-        const com = b ? b.l.palabras.filter((p) => p.x >= 71).map((p) => p.t).join(" ") : "";
+        const nombre = b ? textos(b.l).filter((p) => p.x < borde + 28).map((p) => p.t).join(" ") : "";
+        const com = b ? textos(b.l).filter((p) => p.x >= borde + 28).map((p) => p.t).join(" ") : "";
         if (!g && !base.cod) return; // filas vacías del final (#N/D)
         const der = g ? g.p.x + g.p.w : 0;
         filas.push({
@@ -390,7 +404,7 @@
       const x = nums(l).filter((q) => q.n >= 1000 && /[.,]\d{3}$/.test(limpio(q.caja.t)))[0];
       const m = l.texto.toUpperCase();
       if (!x || !/GALS|DOLARES/.test(m)) return;
-      const k = (/ETANOL|EXTRA/.test(m) ? "ECOPAIS" : "DIESEL") + (/INDU|PETROLE|ELECT/.test(m) ? "_IND" : "");
+      const k = (/ETANOL|EXTRA/.test(m) ? "ECOPAIS" : "DIESEL") + (/INDU|PETR|ELEC/.test(m) ? "_IND" : "");
       cons[k] = (cons[k] || 0) + x.n;
     }));
     ["ECOPAIS", "DIESEL"].forEach((p) => { if (cons[p]) v.totales[p].push(cons[p] + (cons[p + "_IND"] || 0)); });
