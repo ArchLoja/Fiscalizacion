@@ -6,11 +6,12 @@
   const $ = (id) => document.getElementById(id);
   const PREFIJO = "enviarInfo:fisc:";
 
-  const PRODUCTOS = [{ id: "ECOPAIS", label: "Ecopaís" }, { id: "DIESEL", label: "Diésel P." }];
+  const NOM = window.APP_NOMBRES;
+  const PROD = NOM.productos;
   // Los dos documentos con los que se registra el día.
   const DOCS = {
-    movimientos: { titulo: "MOVIMIENTOS LA TOMA", texto: "Suba el informe diario de movimientos escaneado. Llena Existencias, Ingresos y despachos y Mov. Ecopaís." },
-    despachos: { titulo: "DESPACHO DIARIO", texto: "Suba el documento de despachos escaneado. Llena Gasolineras (EXTRA se guarda como Ecopaís), Transferencias e Industriales." }
+    movimientos: { titulo: "MOVIMIENTOS LA TOMA", texto: "Suba el informe diario de movimientos escaneado. Llena (1) Existencias, (2) Ingreso-depacho y (4) Mov.Ecopais." },
+    despachos: { titulo: "DESPACHO DIARIO", texto: "Suba el documento de despachos escaneado. Llena (6) Dato diario (EXTRA se guarda como ECOPAIS) y (7) Industrial." }
   };
 
   const state = {
@@ -28,6 +29,7 @@
   /* ---------------- utilidades ---------------- */
 
   const nf = new Intl.NumberFormat("es-EC", { maximumFractionDigits: 2 });
+  const nfPct = new Intl.NumberFormat("es-EC", { maximumFractionDigits: 4 });
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
   const suma = (lista) => (lista || []).reduce((a, b) => a + (Number(b) || 0), 0);
@@ -35,7 +37,7 @@
   function fmt(v, formato) {
     if (v === "" || v == null) return "—";
     if (Array.isArray(v)) return v.length ? nf.format(suma(v)) : "—";
-    if (typeof v === "number") return formato === "porcentaje" ? nf.format(v * 100) + " %" : nf.format(v);
+    if (typeof v === "number") return formato === "porcentaje" ? nfPct.format(v * 100) + " %" : nf.format(v);
     return String(v);
   }
 
@@ -98,7 +100,7 @@
     if (!r.ok) throw new Error("El servidor respondió HTTP " + r.status);
     const d = await r.json();
     if (!d || !d.ok) throw new Error((d && d.error) || "Respuesta no válida.");
-    return d;
+    return NOM.aplicar(d);
   }
 
   async function apiPost(cuerpo) {
@@ -110,7 +112,7 @@
     if (!r.ok) throw new Error("El servidor respondió HTTP " + r.status);
     const d = await r.json();
     if (!d || !d.ok) throw new Error((d && d.error) || "Respuesta no válida.");
-    return d;
+    return NOM.aplicar(d);
   }
 
   function guardarEnCache(datos) {
@@ -160,7 +162,7 @@
       render();
       return;
     }
-    const cache = store.get("mes:" + clave);
+    const cache = NOM.aplicar(store.get("mes:" + clave));
     if (cache) {
       state.mesSel = clave;
       state.datos = cache;
@@ -254,7 +256,7 @@
     const ant = state.activo.mesAnterior;
     if (!ant) return false;
     if (state.anterior && state.anterior.clave === ant.clave) return true;
-    const cache = store.get("mes:" + ant.clave);
+    const cache = NOM.aplicar(store.get("mes:" + ant.clave));
     if (cache) { state.anterior = cache; }
     if (!navigator.onLine) return !!cache;
     try {
@@ -379,10 +381,10 @@
 
   // [campo, etiqueta, obligatorio, ayuda]
   const NUEVO = {
-    gasolineras: [["nombre", "Nombre de la gasolinera", true], ["provincia", "Provincia", true], ["canton", "Cantón", true], ["parroquia", "Parroquia"],
-      ["arch", "Código ARCH"], ["stc", "Código STC"], ["epp", "Código EPP", false, "El de 8 números que sale en el DESPACHO DIARIO"], ["jurisdiccion", "Jurisdicción ARCH"]],
-    industriales: [["nombre", "Nombre de la empresa", true], ["ruc", "RUC"], ["provincia", "Provincia", true], ["canton", "Cantón", true], ["parroquia", "Parroquia"],
-      ["direccion", "Dirección"], ["autorizacion", "Autorización"]]
+    gasolineras: [["nombre", "NOMBRE DEL CENTRO DE DISTRIBUCIÓN (ARC)", true], ["provincia", "PROVINCIA", true], ["canton", "CANTÓN", true], ["parroquia", "PARROQUIA"],
+      ["arch", "CÓDIGO ARCH"], ["stc", "CÓDIGO STC C/D"], ["epp", "CÓDIGO C/D EPP", false, "El de 8 números que sale en el DESPACHO DIARIO"], ["jurisdiccion", "JURISDICCIÓN ARCH"]],
+    industriales: [["nombre", "Nombre de la empresa", true], ["ruc", "RUC"], ["provincia", "PROVINCIA", true], ["canton", "CANTON", true], ["parroquia", "PARROQUIA"],
+      ["direccion", "DIRECCION"], ["autorizacion", "AUTORIZACION"]]
   };
   const TRANSF = "TRANSFERENCIAS";
 
@@ -407,8 +409,8 @@
         ${ayuda ? `<small>${ayuda}</small>` : ""}</label>`;
     };
     $("nuevoCampos").innerHTML = `
-      <label class="field"><span>Comercializadora *</span><select name="comercializadora" required>${opcion("", "— Elija —")}${coms.map((v) => opcion(v)).join("")}${gas ? opcion(TRANSF, "Transferencias EP Petroecuador") : ""}</select></label>
-      ${gas ? "" : `<label class="field"><span>Segmento *</span><select name="segmento" required></select></label>`}
+      <label class="field"><span>COMERCIALIZADORA *</span><select name="comercializadora" required>${opcion("", "— Elija —")}${coms.map((v) => opcion(v)).join("")}${gas ? opcion(TRANSF, "Transferencias EP Petroecuador") : ""}</select></label>
+      ${gas ? "" : `<label class="field"><span>SEGMENTO *</span><select name="segmento" required></select></label>`}
       ${NUEVO[tipo].map(campo).join("")}`;
     if (!gas) pintarSegmentos();
   }
@@ -521,28 +523,21 @@
     const f = dias[0];
     const varios = dias.length > 1;
 
-    const tablaSeccion = (sec) => {
-      const regs = d.registros[sec.id] || {};
-      const conCampos = dias.filter((x) => regs[x] && (sec.campos.length ? sec.campos : sec.calculados).some((c) => tieneValor(regs[x][c.id]) && regs[x][c.id] !== 0 && regs[x][c.id] !== "SI"));
-      const cols = sec.campos.map((c) => ({ id: c.id, et: (c.grupo ? c.grupo + " · " : "") + c.etiqueta }))
-        .concat(sec.calculados.map((c) => ({ id: c.id, et: c.etiqueta, formato: c.formato })))
-        .filter((c) => conCampos.some((x) => tieneValor(regs[x][c.id])));
-      if (!cols.length) return "";
-      return `<div class="result-card"><div class="result-head"><div class="result-title">${esc(sec.titulo)}</div></div>
-        <div class="result-body"><div class="table-wrap"><table class="tabla-dias"><thead><tr><th>Día</th>${cols.map((c) => `<th>${esc(c.et)}</th>`).join("")}</tr></thead>
-        <tbody>${conCampos.map((x) => `<tr><td>${esc(x.slice(8))}</td>${cols.map((c) => celda(regs[x][c.id], c.formato)).join("")}</tr>`).join("")}</tbody></table></div></div></div>`;
-    };
-
-    const tarjetas = d.esquema.filter((sec) => sec.id !== "mopro").map((sec) => {
-      if (varios) return tablaSeccion(sec);
-      const reg = d.registros[sec.id] && d.registros[sec.id][f];
-      if (!reg) return "";
-      const items = sec.campos.map((c) => ({ et: (c.grupo ? c.grupo + " · " : "") + c.etiqueta, v: reg[c.id] }))
-        .concat(sec.calculados.map((c) => ({ et: c.etiqueta, v: reg[c.id], formato: c.formato })))
-        .filter((x) => !(x.v === "" || x.v == null || (Array.isArray(x.v) && !x.v.length)));
-      if (!items.length) return "";
-      return `<div class="result-card"><div class="result-head"><div class="result-title">${esc(sec.titulo)}</div></div>
-        <div class="result-body kv-grid">${items.map((x) => kv(x.et, x.v, x.formato)).join("")}</div></div>`;
+    // Un día cuenta si tiene algo ingresado a mano: las fórmulas dan 0 o "SI" aunque esté vacío.
+    const secciones = NOM.secciones(d);
+    const conDatos = dias.filter((x) => secciones.some((sec) => sec.campos.some((c) => {
+      const v = d.registros[sec.id] && d.registros[sec.id][x] && d.registros[sec.id][x][c.id];
+      return tieneValor(v) && v !== 0;
+    })));
+    const tarjetas = !conDatos.length ? "" : secciones.map((sec) => {
+      const regs = d.registros[sec.id] || {}, val = (x, c) => (regs[x] || {})[c.id];
+      const cuerpoGrupo = (g) => varios
+        ? `<div class="table-wrap"><table class="tabla-dias"><thead><tr><th>Día</th>${g.columnas.map((c) => `<th>${esc(c.etiqueta)}</th>`).join("")}</tr></thead>
+          <tbody>${conDatos.map((x) => `<tr><td>${esc(x.slice(8))}</td>${g.columnas.map((c) => celda(val(x, c), c.formato)).join("")}</tr>`).join("")}</tbody></table></div>`
+        : g.columnas.map((c) => kv(c.etiqueta, val(f, c), c.formato)).join("");
+      return `<h3 class="hoja-titulo">${esc(sec.titulo)}</h3><div class="tarjetas${varios ? " anchas" : ""}">${NOM.tarjetas(sec).map((t) =>
+        `<article class="tarjeta"><h4>${esc(t.titulo)}</h4>${t.grupos.map((g) =>
+          (g.titulo === t.titulo ? "" : `<h5>${esc(g.titulo)}</h5>`) + cuerpoGrupo(g)).join("")}</article>`).join("")}</div>`;
     }).join("");
 
     const despacho = (tipo, titulo) => {
@@ -555,12 +550,12 @@
         return `<tr><td>${esc(x.nombre)}<br><small>${esc(x.sub)}</small></td><td>${varios ? fmt(e) : celdaViajes(e)}</td><td>${varios ? fmt(g) : celdaViajes(g)}</td></tr>`;
       }).join("");
       return `<div class="result-card"><div class="result-head"><div class="result-title">${titulo}</div>
-        <div class="result-subtitle">${lista.length} con despachos · Ecopaís ${nf.format(tot.ECOPAIS)} gal · Diésel ${nf.format(tot.DIESEL)} gal</div></div>
-        <div class="result-body"><div class="table-wrap"><table><thead><tr><th>Destino</th><th>Ecopaís</th><th>Diésel</th></tr></thead><tbody>${filas}
+        <div class="result-subtitle">${lista.length} con despachos · ${PROD.ECOPAIS} ${nf.format(tot.ECOPAIS)} gal · ${PROD.DIESEL} ${nf.format(tot.DIESEL)} gal</div></div>
+        <div class="result-body"><div class="table-wrap"><table><thead><tr><th>Destino</th><th>${PROD.ECOPAIS}</th><th>${PROD.DIESEL}</th></tr></thead><tbody>${filas}
         <tr class="total"><td>Total</td><td>${nf.format(tot.ECOPAIS)}</td><td>${nf.format(tot.DIESEL)}</td></tr></tbody></table></div></div></div>`;
     };
 
-    const cuerpo = tarjetas + despacho("gasolineras", "Despachos a gasolineras") + despacho("industriales", "Despachos a clientes industriales");
+    const cuerpo = tarjetas + despacho("gasolineras", "(6) Dato diario") + despacho("industriales", "(7) Industrial");
     $("diaContent").innerHTML = `<p class="muted"><strong>${esc(textoRango())}</strong></p>` +
       (cuerpo || `<div class="empty-state">No hay datos registrados: ${esc(textoRango())}.</div>`);
   }
@@ -574,8 +569,8 @@
 
   function renderBuscarCabecera() {
     const g = state.buscarTipo === "gasolineras";
-    $("buscarEyebrow").textContent = (g ? "GASOLINERAS" : "CLIENTES INDUSTRIALES") + " · " + state.datos.titulo.toUpperCase();
-    $("buscarTitle").textContent = g ? "Despachos por gasolinera" : "Despachos por cliente industrial";
+    $("buscarEyebrow").textContent = "CONSULTA · " + state.datos.titulo.toUpperCase();
+    $("buscarTitle").textContent = g ? "(6) Dato diario" : "(7) Industrial";
     $("buscarDescription").textContent = g
       ? "Busque por nombre de la estación, comercializadora, código ARCH, cantón o provincia."
       : "Busque por nombre del cliente, RUC, comercializadora, segmento o cantón.";
@@ -612,8 +607,8 @@
     }).join("");
     return `<div class="result-card"><div class="result-head"><div class="result-title">${esc(d.nombre)}</div>
       <div class="result-subtitle">${esc(d.sub)}</div>
-      <div class="result-subtitle"><strong>${fechas.length}</strong> día${fechas.length === 1 ? "" : "s"} con despacho · Ecopaís <strong>${nf.format(tot.ECOPAIS)}</strong> gal · Diésel <strong>${nf.format(tot.DIESEL)}</strong> gal</div></div>
-      ${fechas.length ? `<div class="result-body"><div class="table-wrap"><table><thead><tr><th>Día</th><th>Ecopaís</th><th>Diésel</th></tr></thead>
+      <div class="result-subtitle"><strong>${fechas.length}</strong> día${fechas.length === 1 ? "" : "s"} con despacho · ${PROD.ECOPAIS} <strong>${nf.format(tot.ECOPAIS)}</strong> gal · ${PROD.DIESEL} <strong>${nf.format(tot.DIESEL)}</strong> gal</div></div>
+      ${fechas.length ? `<div class="result-body"><div class="table-wrap"><table><thead><tr><th>Día</th><th>${PROD.ECOPAIS}</th><th>${PROD.DIESEL}</th></tr></thead>
       <tbody>${filas}<tr class="total"><td>Total</td><td>${nf.format(tot.ECOPAIS)}</td><td>${nf.format(tot.DIESEL)}</td></tr></tbody></table></div></div>`
       : '<div class="result-body"><span class="muted-small">Sin despachos en estas fechas.</span></div>'}</div>`;
   }
@@ -622,12 +617,12 @@
 
   function renderActas() {
     const d = state.datos;
-    $("actasTitle").textContent = "Diferencias de actas · " + d.titulo;
+    $("actasTitle").textContent = "(5) Dif actas · " + d.titulo;
     const mal = avisoRango();
     if (mal) { $("actasContent").innerHTML = mal; return; }
     const reg = d.registros.actas || {};
     const vol = ["C", "E", "C@1", "E@1"];
-    const cols = ["C", "E", "G", "F", "C@1", "E@1", "G@1", "F@1"];
+    const cols = NOM.tarjetas(d.esquema.find((s) => s.id === "actas")).flatMap((t) => t.grupos.flatMap((g) => g.columnas.map((c) => c.id)));
     // Los días sin volúmenes salen como "SI" en la hoja, pero no hay nada que comparar.
     const dias = diasRango().filter((f) => reg[f] && vol.some((c) => tieneValor(reg[f][c]) && reg[f][c] !== 0));
     if (!dias.length) { $("actasContent").innerHTML = `<div class="empty-state">No hay datos para comparar: ${esc(textoRango())}.</div>`; return; }
@@ -636,7 +631,7 @@
       <p class="muted"><strong>${esc(textoRango())}</strong> · ${dias.length} día${dias.length === 1 ? "" : "s"} con datos · ${malos.length
         ? `<span class="bad-text">Revisar: día ${malos.map((f) => Number(f.slice(8))).join(", ")}</span>`
         : '<span class="ok-text">Todo concuerda</span>'}</p>
-      <div class="table-wrap"><table><thead><tr><th>Día</th>${["Ecopaís", "Diésel"].map((p) => `<th>${p} Accuload</th><th>${p} facturado</th><th>${p} diferencia</th><th>${p} ¿concuerda?</th>`).join("")}</tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>Día</th>${cols.map((c) => `<th>${esc(NOM.completo("actas", c))}</th>`).join("")}</tr></thead>
       <tbody>${dias.map((f) => `<tr><td>${esc(f.slice(8))}</td>${cols.map((c) => celda(reg[f][c])).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
 
@@ -645,15 +640,15 @@
     $("mesTitle").textContent = "Resumen del mes · " + d.titulo;
     const r = d.registros;
     const col = [
-      { t: "Stock diésel", s: "existencias", c: "B" },
-      { t: "Stock premezcla", s: "existencias", c: "D" },
-      { t: "Stock etanol", s: "existencias", c: "F" },
-      { t: "Recep. diésel", s: "existencias", c: "P" },
-      { t: "Recep. premezcla", s: "existencias", c: "U" },
-      { t: "Desp. diésel 60 °F", s: "ingresos", c: "O" },
-      { t: "Desp. Ecopaís 60 °F", s: "ingresos", c: "V" },
-      { t: "Actas Ecopaís", s: "actas", c: "F" },
-      { t: "Actas diésel", s: "actas", c: "F@1" }
+      { s: "existencias", c: "B" },
+      { s: "existencias", c: "D" },
+      { s: "existencias", c: "F" },
+      { s: "existencias", c: "P" },
+      { s: "existencias", c: "U" },
+      { s: "ingresos", c: "O" },
+      { s: "ingresos", c: "V" },
+      { s: "actas", c: "F" },
+      { s: "actas", c: "F@1" }
     ];
     const tieneDatos = (f) => r.existencias[f] && ["B", "D", "F"].some((c) => r.existencias[f][c] !== "");
     const filas = diasRango().filter(tieneDatos).map((f) => `<tr><td>${esc(f.slice(8))}</td>${col.map((c) => {
@@ -661,9 +656,9 @@
       return `<td class="${v === "NO" ? "bad" : ""}">${esc(fmt(v))}</td>`;
     }).join("")}</tr>`).join("");
     const diaria = filas
-      ? `<h3>Valores diarios · ${esc(textoRango())}</h3><div class="table-wrap"><table><thead><tr><th>Día</th>${col.map((c) => `<th>${esc(c.t)}</th>`).join("")}</tr></thead><tbody>${filas}</tbody></table></div>`
+      ? `<h3>Valores diarios · ${esc(textoRango())}</h3><div class="table-wrap"><table><thead><tr><th>Día</th>${col.map((c) => `<th>${esc(NOM.completo(c.s, c.c))}</th>`).join("")}</tr></thead><tbody>${filas}</tbody></table></div>`
       : `<div class="empty-state">No hay días con existencias registradas en estas fechas.</div>`;
-    $("mesContent").innerHTML = (avisoRango() || diaria) + tabla("Balance mensual (todo el mes)", d.balance) + tabla("Resumen de consumo por comercializadora (todo el mes)", d.consumo);
+    $("mesContent").innerHTML = (avisoRango() || diaria) + tabla("Balance (todo el mes)", d.balance) + tabla("Res. consumo (todo el mes)", d.consumo);
   }
 
   function tabla(titulo, filas) {
@@ -728,7 +723,7 @@
       $("homeView").insertAdjacentHTML("afterbegin", '<div class="notice">Falta pegar la URL /exec de Apps Script en <strong>config.js</strong>.</div>');
       return;
     }
-    const cache = store.get("activo");
+    const cache = NOM.aplicar(store.get("activo"));
     if (cache) { usarActivo(cache); render(); }
     if (navigator.onLine) {
       try {
@@ -755,10 +750,8 @@
       const ant = state.activo && state.activo.mesAnterior;
       if (ant && ant.clave === f.slice(0, 7)) await cargarAnterior();
     },
-    campo: (seccion, id) => {
-      const s = state.activo && state.activo.esquema.find((x) => x.id === seccion);
-      return s ? s.campos.find((c) => c.id === id) : null;
-    },
+    secciones: () => (state.activo ? NOM.secciones(state.activo).map((s) => ({ id: s.id, titulo: s.titulo, tarjetas: NOM.tarjetas(s) })) : []),
+    formato: (v, formato) => fmt(v, formato),
     registro: (f, seccion) => {
       const d = datosDe(f), ant = state.activo && state.activo.mesAnterior;
       // Del mes anterior solo mientras siga abierto para completarse.

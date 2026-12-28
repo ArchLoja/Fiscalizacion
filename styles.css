@@ -160,3 +160,17 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
 .inf-desp select { width: 100%; min-width: 0; }
 .field select.inf-duda { border-color: #d89b2b; background: #fff8ea; }
 @media (max-width: 580px) { .inf-desp { grid-template-columns: 1fr 1fr; } .inf-desp > :first-child { grid-column: 1 / -1; } }
+
+/* Tarjetas por grupo de columnas del Excel */
+.hoja-titulo { margin: 22px 0 10px; font-size: 16px; color: var(--navy); }
+.tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; }
+.tarjetas.anchas { grid-template-columns: minmax(0, 1fr); }
+.tarjeta { min-width: 0; padding: 0 14px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tarjeta h4 { margin: 0 -14px 10px; padding: 10px 14px; background: var(--navy); color: #fff; font-size: 13px; line-height: 1.35; }
+.tarjeta h5 { margin: 14px 0 6px; font-size: 11px; color: var(--navy); }
+.tarjeta .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.tarjeta .kv:last-child { border-bottom: 0; }
+.tarjeta .kv-label { margin: 0; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.tarjeta .kv-value { text-align: right; font-variant-numeric: tabular-nums; }
+.tarjeta .group-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); }
+.solo-ver output { display: block; padding: 10px 12px; background: #f1f4f8; border: 1px dashed var(--line); border-radius: 8px; font-weight: 700; }
