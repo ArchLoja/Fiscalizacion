@@ -27,12 +27,14 @@
     const t = texto.toUpperCase();
     if (/CMP.?010|DESPACHOS\s+POR\s+AUTO/.test(t)) return "despachos";
     if (/CONSOLIDADO\s+DE\s+DESPACHOS/.test(t)) return "consolidado";
+    // Antes que las ventas: sus filas también traen dos números de 8 dígitos.
+    if (/TRANSFERENCIAS\s*TERR|T\s?R\s?A\s?N\s?S\s?F\s?E\s?R\s?E\s?N\s?C\s?I\s?A\s?S\s+T|CMP.?011|SOLIC\W+N?\W*COMPROB/.test(t) && !/ASUNTO/.test(t)) return "transferencias";
     // Lista de ventas: filas con código de cliente y número de control (8 dígitos cada uno).
     if (/NOMBRE\s+DEL\s+CLIENTE/.test(t) || (t.match(/\d{8}\D.*\d{8}/g) || []).length > 4) return "ventas";
     if (/ENTREGAS\s+DIARIAS|DESPACHOS\s+TRANSF|NO\s+HAN\s+SIDO/.test(t)) return "otra";
-    if (/TRANSFERENCIAS\s*TERR|T\s?R\s?A\s?N\s?S\s?F\s?E\s?R\s?E\s?N\s?C\s?I\s?A\s?S\s+T|CMP.?011/.test(t) && !/ASUNTO/.test(t)) return "transferencias";
-    if (/EXISTENCIAS\s+DIARIAS|CMP.?012/.test(t)) return "existencias";
-    if (/REPORTE\s+MENSUAL|CMP.?014/.test(t)) return "movimiento";
+    // Con el encabezado borroso el título sale con letras cambiadas: también valen otras palabras de la hoja.
+    if (/EXISTENCIAS\s+DIARIAS|CMP.?012|TANQUE\s+NUM|DIAR\S{1,4}\s+EN\s+TANQUES/.test(t)) return "existencias";
+    if (/REPORTE\s+MENSUAL|CMP.?014|MENSUAL\s+INGRESOS|INGRESOS\s+Y\s+EGRESOS/.test(t)) return "movimiento";
     if (/MEDTRA|MOVIMIENTO\s+DIARIO|CMP.?004/.test(t)) return "otra";
     return "";
   }
@@ -68,7 +70,9 @@
       return out;
     };
     const tot = ubicar(lt);
-    const detalle = hoja.lineas.slice(0, iTot).filter((l) => /20\d{6}/.test(l.texto) && !/PERIODO/i.test(l.texto)).map(ubicar);
+    // El detalle puede tener varias filas (PI, TR…) y solo la primera trae la fecha.
+    const iCab = hoja.lineas.findIndex((l) => /PARTIDA|N[UÚ]MERO|MEDIDORES/i.test(l.texto));
+    const detalle = hoja.lineas.slice(iCab + 1, iTot).filter((l) => !/[A-Z]{4}/i.test(l.texto)).map(ubicar);
     const cols = COL.map((_, i) => {
       const d = detalle.filter((r) => r[i]).map((r) => r[i].n);
       if (!tot[i]) return d.length === 1 ? { n: d[0], ok: false, caja: detalle.find((r) => r[i])[i].caja } : null;
@@ -95,10 +99,17 @@
           const cod = Object.keys(votos).sort((a, b) => votos[b] - votos[a])[0] || "";
           grupos.push({ prod, cod, rec, okFilas: filas.length > 0 && suma(filas.map((f) => f.n)) === rec.n });
           filas = [];
-        } else totales[prod] = rec.n;
+        } else {
+          totales[prod] = rec.n;
+          // Un solo terminal: la hoja no imprime SUB-TOTAL, el TOTAL es la recepción.
+          const cods = [...new Set(filas.map((f) => f.cod))];
+          if (cods.length === 1 && !grupos.some((g) => g.prod === prod)) grupos.push({ prod, cod: cods[0], rec, okFilas: suma(filas.map((f) => f.n)) === rec.n });
+          filas = [];
+        }
         return;
       }
-      const i = l.palabras.findIndex((p) => /^(CU|LT|PT|LI)$/.test(limpio(p.t).toUpperCase()));
+      // El terminal es la última sigla: antes puede estar el "LT" de "DICOSIL CIA. LT".
+      const i = l.palabras.map((p) => /^(CU|LT|PT|LI)$/.test(limpio(p.t).toUpperCase())).lastIndexOf(true);
       if (i < 0 || !/20\d{6}/.test(t)) return;
       const corte = l.palabras[i].x;
       const v = miles.filter((x) => x.caja.x > corte && x.n >= 1000);
@@ -114,7 +125,8 @@
     const etanol = /ETANOL/i.test(texto);
     const op = L.find((l) => /VOLUMEN\s+OPERATIVO/i.test(l.texto));
     const total = L.find((l) => /(STOCK|VOL\S*)\s+TOTAL\s+A/i.test(l.texto));
-    const res = { etanol, fecha: fechasEn(texto)[0] || "", op: op ? nums(op).filter((x) => x.caja.x > 18) : [], total: total ? nums(total).filter((x) => x.caja.x > 18) : [] };
+    const horas = L.map((l) => l.texto).find((t) => /^\W*H\s?O\s?R\s?A/i.test(t)) || "";
+    const res = { etanol, soloSeis: (horas.match(/0600/g) || []).length > 3 && !/0[789]\d\d|1\d{3}/.test(horas), fecha: fechasEn(texto)[0] || "", op: op ? nums(op).filter((x) => x.caja.x > 18) : [], total: total ? nums(total).filter((x) => x.caja.x > 18) : [] };
     const pie = L.slice(op ? L.indexOf(op) + 1 : 0);
     const tras = (sigla) => {
       for (const l of pie) {
@@ -126,18 +138,26 @@
       return null;
     };
     res.stock = etanol ? { ET: tras("ET") } : { DP: tras("DP"), PM: tras("PM") };
+    // "PM" borroso: es el segundo número de la línea del DP.
+    if (res.stock.DP && !res.stock.PM) {
+      const l = pie.find((q) => q.palabras.includes(res.stock.DP.caja));
+      res.stock.PM = (l && nums(l).filter((x) => x.caja.x > res.stock.DP.caja.x && x.n >= 1000)[0]) || null;
+    }
     return res;
   }
 
   /** Dos tanques cuyo volumen operativo suma el total impreso; devuelve su volumen total. */
-  function parejaTanques(ex, objetivo) {
+  function parejaTanques(ex, objetivo, fondo) {
     const n = ex.op.length;
-    if (!objetivo || n < 2) return null;
+    if (!objetivo) return null;
     for (let i = n - 2; i >= 0; i--) {
       if (ex.op[i].n + ex.op[n - 1].n !== objetivo) continue;
       const par = [ex.op[i], ex.op[n - 1]].map((o) => ex.total.find((t) => Math.abs(t.der - o.der) < 2));
-      return par[0] && par[1] ? par : null;
+      if (par[0] && par[1]) return par;
     }
+    // Si el volumen operativo se leyó mal, vale la pareja de volúmenes totales que suma lo impreso más el fondo.
+    const t = ex.total, m = t.length;
+    for (let i = m - 2; fondo && i >= 0; i--) if (t[i].n + t[m - 1].n === objetivo + fondo) return [t[i], t[m - 1]];
     return null;
   }
 
@@ -171,8 +191,13 @@
     ["DP", "PM"].forEach((p) => {
       const g = tr.grupos.filter((x) => x.prod === p);
       if (!g.length) return;
-      const total = suma(g.map((x) => x.rec.n));
       const m60 = mov[p] && mov[p].cols[1] && mov[p].cols[1].n;
+      let total = suma(g.map((x) => x.rec.n));
+      // Un dígito mal leído en un subtotal: lo corrige el total, si las dos hojas lo confirman.
+      if (tr.totales[p] && tr.totales[p] === m60 && total !== m60) {
+        const mal = g.filter((x) => !x.okFilas && cambios(String(m60 - (total - x.rec.n)), String(x.rec.n)) <= 1);
+        if (mal.length === 1) { mal[0].rec.n = m60 - (total - mal[0].rec.n); total = m60; }
+      }
       const cuadra = total === tr.totales[p] || total === m60;
       if (!cuadra) avisos.push("Las recepciones de " + (p === "DP" ? "diésel" : "premezcla") + " no suman el total del informe: revise esas casillas.");
       const porCampo = {};
@@ -187,20 +212,27 @@
     });
 
     const ex = hojas.filter((h) => h.tipo === "existencias").map((h) => Object.assign(leerExistencias(h), { pag: h.pag }));
+    const fondoPM = (fondos && fondos.premezcla) || 6540, fondoET = (fondos && fondos.etanol) || 150;
     const eta = ex.filter((e) => e.etanol).pop();
-    const comb = ex.filter((e) => !e.etanol && e.fecha === manana)[0];
+    const comb = ex.filter((e) => !e.etanol && e.fecha === manana)[0]
+      // Fecha ilegible: la del día siguiente es la única con todas las lecturas a las 06:00.
+      || ex.filter((e) => !e.etanol && !e.fecha && e.soloSeis)[0];
     if (comb) {
       const { DP, PM } = comb.stock;
       const o = comb.op.map((x) => x.n);
+      // Un dígito mal leído en el total de PM: lo corrigen los dos tanques si sus dos filas concuerdan.
+      const ult = (a) => (a.length > 1 ? a[a.length - 2].n + a[a.length - 1].n : NaN);
+      const s2 = ult(comb.op);
+      if (PM && s2 !== PM.n && s2 + fondoPM === ult(comb.total) && cambios(String(s2), String(PM.n)) <= 1) PM.n = s2;
       if (DP) pon(manana, "existencias", "B", DP, comb.pag, o.length > 2 && o[0] + o[1] === DP.n);
-      const par = PM && parejaTanques(comb, PM.n);
-      const okC = par && par[0].n + par[1].n === PM.n + ((fondos && fondos.premezcla) || 6540);
+      const par = PM && parejaTanques(comb, PM.n, fondoPM);
+      const okC = par && par[0].n + par[1].n === PM.n + fondoPM;
       if (PM) pon(manana, "existencias", "D", PM, comb.pag, !!par);
       if (par) par.forEach((v, i) => pon(manana, "ecopais", "C", v, comb.pag, okC, i));
     } else avisos.push("No se encontró la hoja de existencias del día siguiente (diésel y premezcla).");
     if (eta) {
-      const ET = eta.stock.ET, par = ET && parejaTanques(eta, ET.n);
-      const okG = par && par[0].n + par[1].n === ET.n + ((fondos && fondos.etanol) || 150);
+      const ET = eta.stock.ET, par = ET && parejaTanques(eta, ET.n, fondoET);
+      const okG = par && par[0].n + par[1].n === ET.n + fondoET;
       if (ET) pon(manana, "existencias", "F", ET, eta.pag, !!par);
       if (par) par.forEach((v, i) => pon(manana, "ecopais", "G", v, eta.pag, okG, i));
     } else avisos.push("No se encontró la hoja de existencias de etanol.");
@@ -321,7 +353,7 @@
       if (r) { destino = r[1].trim(); return; }
       if (/TOTAL\s+DESPACHOS/.test(t)) { resumen = true; return; }
       const v = nums(l).filter((x) => x.n >= 100 && /[.,]\d{3}/.test(x.caja.t) || (x.n >= 100 && x.caja.x > 85));
-      const prod = /\bEP\b|ECO\s?PA/.test(t) ? "ECOPAIS" : /\bDP\b|DIESEL/.test(t) ? "DIESEL" : "";
+      const prod = /\bEP\b|ECO\s?PA/.test(t) ? "ECOPAIS" : /\bDP\b|DIESEL|^\W*20\d{7}\W+D\w\b/.test(t) ? "DIESEL" : "";
       if (resumen) { if (prod && v.length) totales[prod].push(v[v.length - 1].n); return; }
       if (!prod || !/20\d{6}/.test(t) || !/20\d{7}/.test(t.slice(0, 16)) || !v.length) return;
       const fin = v[v.length - 1];
@@ -401,8 +433,10 @@
     // El consolidado repite los totales y separa el diésel industrial.
     const cons = {};
     de("consolidado").forEach((h) => h.lineas.forEach((l) => {
-      const x = nums(l).filter((q) => q.n >= 1000 && /[.,]\d{3}$/.test(limpio(q.caja.t)))[0];
+      const xs = nums(l).filter((q) => q.n >= 1000 && /[.,]\d{3}$/.test(limpio(q.caja.t)));
       const m = l.texto.toUpperCase();
+      // El volumen viene impreso dos veces: vale la lectura que sea un despacho posible.
+      const x = xs.find((q) => posible(q.n, /ETANOL|EXTRA/.test(m) ? "ECOPAIS" : "DIESEL")) || xs[0];
       if (!x || !/GALS|DOLARES/.test(m)) return;
       const k = (/ETANOL|EXTRA/.test(m) ? "ECOPAIS" : "DIESEL") + (/INDU|PETR|ELEC/.test(m) ? "_IND" : "");
       cons[k] = (cons[k] || 0) + x.n;
