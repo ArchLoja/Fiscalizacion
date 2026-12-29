@@ -194,7 +194,30 @@
     alMedio();
     const tira = lienzo(limpia.width * (b - a), limpia.height);
     tira.getContext("2d").drawImage(limpia, -limpia.width * a, 0);
-    return { lineas, tira: await reconocer(tira, "6", "0123456789.", a, b - a) };
+    const hoja = { lineas, tira: await reconocer(tira, "6", "0123456789.", a, b - a), extra: [] };
+    for (const f of INF.filasDudosas(hoja).slice(0, 12)) {
+      const e = await releerFila(limpia, canvas, f);
+      if (e) hoja.extra.push(e);
+    }
+    return hoja;
+  }
+
+  /** Lee otra vez, ampliada, la parte de los galones de una fila. Solo vale si sale un despacho posible. */
+  async function releerFila(limpia, original, f) {
+    const x0 = 0.13, x1 = f.fin / 100 - 0.004, alto = Math.max(f.alto, 0.8) * 1.7 / 100, y0 = Math.max(0, f.y / 100 - alto / 2);
+    if (x1 <= x0) return null;
+    for (const [origen, k] of [[limpia, 2], [original, 2], [limpia, 3]]) {
+      const c = lienzo(origen.width * (x1 - x0) * k, origen.height * alto * k), ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(origen, origen.width * x0, origen.height * y0, origen.width * (x1 - x0), origen.height * alto, 0, 0, c.width, c.height);
+      const ps = (await reconocer(c, "7", "0123456789.", x0, x1 - x0)).flatMap((l) => l.palabras);
+      for (const p of ps.reverse()) {
+        const n = INF.entero(p.t);
+        if (n >= 100 && (INF.posible(n, "DIESEL") || INF.posible(n, "ECOPAIS"))) return { y: f.y, n, caja: Object.assign(p, { y: (y0 + p.y / 100 * alto) * 100, h: p.h * alto }) };
+      }
+    }
+    return null;
   }
 
   async function reconocer(canvas, modo, permitidos, desde, parte) {
@@ -272,7 +295,7 @@
       const n = pagina;
       pagina = 0;
       await verEnDocumento({ pag: n, caja: { x: 0, y: 0, w: 0, h: 0 } });
-      $("escHoja").querySelectorAll(".esc-marca").forEach((m) => m.remove());
+      pintarMarcas(null);
       return;
     }
     const mio = ++turno;
@@ -324,6 +347,8 @@
     giro = 0;
     ajustarZoom(1);
     $("escHoja").innerHTML = "";
+    marcados = [];
+    pintarValores(null);
     delete $("escHoja").dataset.lista;
     $("escPanel").classList.add("hidden");
   }
@@ -497,10 +522,10 @@
     pintarVeredicto();
     if (!diario) {
       const gs = r.despachos.grupos, viajes = gs.reduce((s, g) => s + g.viajes.ECOPAIS.length + g.viajes.DIESEL.length, 0);
-      const rev = gs.filter((g) => !g.seguro || !g.ok.ECOPAIS || !g.ok.DIESEL);
-      estado("Despachos del " + fechaCorta(r.fecha) + ": " + viajes + " viajes de " + gs.length + " clientes, " + (rev.length ? rev.length + " por revisar." : "todos comprobados.") + " Toque una casilla para verla en el documento.");
+      const rev = gs.filter((g) => !g.seguro || PRODS.some(([p]) => g.ok[p] === false || g.deducido[p]));
+      estado("Despachos del " + fechaCorta(r.fecha) + ": " + viajes + " viajes de " + gs.length + " clientes, " + (rev.length ? rev.length + " por revisar." : r.despachos.avisos.length ? "revise los avisos." : "todos comprobados.") + " Toque una casilla para verla en el documento.");
       const g = rev[0] || gs[0];
-      verEnDocumento(g.ver.ECOPAIS || g.ver.DIESEL);
+      verGrupo(g);
       return;
     }
     estado("Informe del " + fechaCorta(r.fecha) + ": " + r.valores.length + " valores leídos, " + (dudas ? dudas + " por revisar." : "todos comprobados.") + " Toque una casilla para verla en el documento.");
@@ -521,19 +546,19 @@
     const tarjeta = (g) => {
       const i = d.grupos.indexOf(g);
       const casilla = ([p, nombre]) => {
-        const v = g.viajes[p], prev = g.destino ? (g.destino.dia[p] || []).filter((x) => x !== 0) : [];
+        const v = g.viajes[p];
         return `<label class="field"><span>${nombre}</span>
-          <input type="text" inputmode="decimal" data-desp="${i}" data-prod="${p}" class="${!v.length ? "" : g.ok[p] ? "inf-ok" : "inf-duda"}" value="${v.join(" + ")}" ${abierto ? "" : "readonly"}>
-          <small>${prev.length ? "Guardado: <strong>" + prev.join(" + ") + "</strong>" : v.length && !g.ok[p] ? "⚠ Revise" : ""}</small></label>`;
+          <input type="text" inputmode="decimal" data-desp="${i}" data-prod="${p}" value="${v.join(" + ")}" ${abierto ? "" : "readonly"}>
+          <small></small></label>`;
       };
       return `<div class="inf-desp${g.seguro ? "" : " dudoso"}">
         <label class="field"><span>${escH(g.nombre.replace(/[^\p{L}\d)]+$/u, ""))}</span>
           <select data-cliente="${i}" class="${g.seguro ? "" : "inf-duda"}">${opciones(g)}</select>
-          <small>${g.seguro ? "" : "⚠ Revise que sea este cliente"}</small></label>
+          <small>${g.seguro ? "" : "⚠ " + escH(g.motivo || "Revise que sea este cliente") + (g.destino ? ` <button type="button" class="enlace" data-bien="${i}">Sí, es este</button>` : "")}</small></label>
         ${PRODS.map(casilla).join("")}</div>`;
     };
     const tipoDe = (g) => g.transferencia ? "Transferencias" : g.destino && g.destino.tipo === "industriales" ? "Clientes industriales" : "Gasolineras";
-    return `${d.avisos.map((a) => `<div class="notice">⚠️ ${escH(a)}</div>`).join("")}
+    return `${d.avisos.map((a, i) => `<div class="notice" data-aviso="${i}">⚠️ ${escH(a.t)}</div>`).join("")}
       <h3>Despachos · ${fechaCorta(r.fecha)}</h3>
       ${abierto ? "" : '<div class="notice">Ese día no está abierto para registrar en el Google Sheet: puede revisarlo, pero no guardarlo.</div>'}
       <p id="infSumas" class="muted-small"></p>
@@ -541,6 +566,46 @@
         const gs = d.grupos.filter((g) => tipoDe(g) === t).sort((a, b) => a.seguro - b.seguro);
         return gs.length ? `<fieldset class="group"><legend>${t} (${gs.length})</legend>${gs.map(tarjeta).join("")}</fieldset>` : "";
       }).join("")}`;
+  }
+
+  /** ¿Lo que hay en pantalla de ese producto da el total impreso? */
+  function cuadraEnPantalla(p) {
+    const d = informe.despachos, de = (k) => (d.sumas[k][p].length ? d.sumas[k][p] : [0]);
+    let s = 0;
+    $("escInforme").querySelectorAll(`[data-prod="${p}"]`).forEach((i) => { s += (FISC.leerSuma(i.value) || []).reduce((a, x) => a + x, 0); });
+    return de("v").some((a) => de("t").some((b) => Math.abs(a + b - s) < 0.5));
+  }
+
+  /** ¿Esa casilla sigue por revisar? Deja de estarlo cuando se corrige y la suma da el total. */
+  function casillaDudosa(g, i, p) {
+    const inp = $("escInforme").querySelector(`[data-desp="${i}"][data-prod="${p}"]`);
+    if (g.deducido[p]) return !(g.comprobado || {})[p] && inp.value.trim() === g.viajes[p].join(" + ");
+    return g.ok[p] === false && !cuadraEnPantalla(p);
+  }
+
+  /** Pone al día las casillas marcadas y los avisos con lo que hay en pantalla. */
+  function repasarDespachos() {
+    const d = informe.despachos, caja = $("escInforme"), cuadra = {};
+    PRODS.forEach(([p]) => { cuadra[p] = cuadraEnPantalla(p); });
+    d.grupos.forEach((g, i) => PRODS.forEach(([p]) => {
+      const inp = caja.querySelector(`[data-desp="${i}"][data-prod="${p}"]`), duda = casillaDudosa(g, i, p);
+      const prev = g.destino ? (g.destino.dia[p] || []).filter((x) => x !== 0) : [];
+      inp.classList.toggle("inf-duda", duda);
+      inp.classList.toggle("inf-ok", !duda && cuadra[p] && inp.value.trim() !== "");
+      const nota = (prev.length ? "Guardado: <strong>" + prev.join(" + ") + "</strong> " : "") + (!duda ? "" : g.deducido[p] ? `⚠ Calculado con el total: compruébelo en el papel <button type="button" class="enlace" data-bien="${i}" data-de="${p}">Está bien</button>` : "⚠ Revise");
+      const small = inp.parentElement.querySelector("small");
+      if (small.dataset.nota !== nota) { small.innerHTML = nota; small.dataset.nota = nota; }
+    }));
+    const ind = d.grupos.reduce((s, g, i) => {
+      const dest = informe.destinos.find((x) => x.clave === caja.querySelector(`[data-cliente="${i}"]`).value);
+      return s + (dest && dest.tipo === "industriales" ? (FISC.leerSuma(caja.querySelector(`[data-desp="${i}"][data-prod="DIESEL"]`).value) || []).reduce((a, x) => a + x, 0) : 0);
+    }, 0);
+    d.pendientes = d.avisos.filter((a, i) => {
+      const listo = a.tipo === "suma" ? cuadra[a.prod] : a.tipo === "control" ? PRODS.every(([p]) => cuadra[p]) : a.tipo === "industrial" ? ind === d.sumas.cons.DIESEL_IND
+        : !d.grupos.some((g, k) => PRODS.some(([p]) => g.deducido[p] && casillaDudosa(g, k, p)));
+      caja.querySelector(`[data-aviso="${i}"]`).classList.toggle("hidden", listo);
+      return !listo;
+    }).length;
   }
 
   /** Suma lo que hay en pantalla y lo compara con los totales impresos. */
@@ -554,6 +619,7 @@
       partes.push(`${nombre}: <strong>${miles.format(s)}</strong> gal` + (isNaN(total) ? "" : Math.abs(total - s) < 0.5 ? " ✓ igual al documento" : ` ⚠ el documento dice ${miles.format(total)}`));
     });
     $("infSumas").innerHTML = partes.join(" · ");
+    repasarDespachos();
   }
 
   /** Casillas obligatorias (FLOTANTE y ETANOL Accuload) sin escribir y que tampoco están ya en la hoja. Pinta su tarjeta de rojo. */
@@ -602,14 +668,11 @@
       });
       if (clientes) mal.push(plural(clientes, "cliente por confirmar", "clientes por confirmar"));
       PRODS.forEach(([p, nombre]) => {
-        let s = 0;
-        caja.querySelectorAll(`[data-prod="${p}"]`).forEach((i) => { s += (FISC.leerSuma(i.value) || []).reduce((a, x) => a + x, 0); });
-        const de = (k) => (d.sumas[k][p].length ? d.sumas[k][p] : [0]);
-        if (!de("v").some((a) => de("t").some((b) => Math.abs(a + b - s) < 0.5))) mal.push("los galones de " + nombre + " no suman el total del documento");
+        if (!cuadraEnPantalla(p)) mal.push("los galones de " + nombre + " no suman el total del documento");
       });
       bien.push(plural(viajes, "viaje", "viajes") + " de " + plural(d.grupos.length, "cliente", "clientes"));
     }
-    const avisos = r.avisos.length + (r.despachos ? r.despachos.avisos.length : 0);
+    const avisos = r.avisos.length + (r.despachos ? r.despachos.pendientes : 0);
     if (avisos) mal.push(plural(avisos, "aviso", "avisos") + " más abajo");
     const el = $("infVeredicto"), ok = !mal.length;
     el.className = "veredicto " + (pendiente ? "falta" : ok && !tocadas ? "bien" : "revisar");
@@ -634,13 +697,14 @@
         if (!dest) { res.error = res.error || "Elija el cliente de " + g.nombre + "."; return; }
         if (!dest.filas[p]) { res.error = res.error || dest.nombre + " no tiene fila de " + nombre + " en la hoja."; return; }
         algo = true;
-        if (!g.ok[p] && inp.value === g.viajes[p].join(" + ")) res.dudas++;
+        if (casillaDudosa(g, i, p) && inp.value === g.viajes[p].join(" + ")) res.dudas++;
         const k = dest.clave + "|" + p;
         porCelda[k] = porCelda[k] || { dest, p, viajes: [] };
         porCelda[k].viajes.push(...v);
       });
       if (algo && dest && !g.seguro && !g.visto) res.dudas++;
     });
+    if (!res.dudas) PRODS.forEach(([p]) => { if (!cuadraEnPantalla(p)) res.dudas++; });
     const igual = (a, b) => a.slice().sort().join() === b.slice().sort().join();
     Object.values(porCelda).forEach(({ dest, p, viajes }) => {
       const prev = (dest.dia[p] || []).filter((x) => x !== 0);
@@ -651,8 +715,44 @@
     return res;
   }
 
-  async function verEnDocumento(it) {
+  // Lo que está marcado en el documento: una casilla puede sumar varios despachos, incluso de páginas distintas.
+  let marcados = [];
+
+  /** Marca todos los despachos de un cliente (o de una de sus casillas) y se ubica en el primero. */
+  function verGrupo(g, p) {
+    // Una casilla sin valores muestra los del otro producto, para ubicar al cliente en el papel.
+    const lista = p && g.ver[p].length ? g.ver[p] : g.ver.ECOPAIS.length && p !== "DIESEL" ? g.ver.ECOPAIS : g.ver.DIESEL.length ? g.ver.DIESEL : g.ver.ECOPAIS;
+    if (lista.length) verEnDocumento(lista[0], lista);
+  }
+
+  /** Encima del documento, un botón por cada valor que se suma. */
+  function pintarValores(actual) {
+    const caja = $("escValores"), varios = marcados.length > 1;
+    caja.classList.toggle("hidden", !varios);
+    if (!varios) { caja.innerHTML = ""; return; }
+    const total = marcados.reduce((s, x) => s + (Number(x.gal) || 0), 0);
+    caja.innerHTML = `<span>${marcados.length} despachos · suman <strong>${miles.format(total)}</strong></span>` +
+      marcados.map((x, i) => `<button type="button" data-valor="${i}" class="${x === actual ? "actual" : ""}">${x.gal ? miles.format(x.gal) : "sin leer"} · pág. ${x.pag}</button>`).join("");
+  }
+
+  function pintarMarcas(actual) {
+    const hoja = $("escHoja");
+    let foco = null;
+    hoja.querySelectorAll(".esc-marca").forEach((m) => m.remove());
+    marcados.filter((x) => x.pag === pagina).forEach((x) => {
+      const m = document.createElement("div"), c = x.caja;
+      m.className = "esc-marca" + (marcados.length > 1 && x === actual ? " actual" : "");
+      Object.assign(m.style, { left: c.x - 0.4 + "%", top: c.y - 0.5 + "%", width: c.w + 0.8 + "%", height: c.h + 1 + "%" });
+      hoja.appendChild(m);
+      if (x === actual) foco = m;
+    });
+    pintarValores(actual);
+    return foco;
+  }
+
+  async function verEnDocumento(it, lista) {
     if (!it || !it.caja || !doc) return;
+    if (it.caja.w) marcados = lista || [it];
     const mio = ++turno, hoja = $("escHoja");
     if (pagina !== it.pag || hoja.dataset.lista !== String(it.pag)) {
       const { canvas } = await doc.dibujar(it.pag, (informe.giros[it.pag] + giro) % 360);
@@ -665,12 +765,9 @@
       $("escAnterior").disabled = pagina <= 1;
       $("escSiguiente").disabled = pagina >= doc.paginas;
     }
-    hoja.querySelectorAll(".esc-marca").forEach((m) => m.remove());
     if (zoom < 2) ajustarZoom(2);
-    const m = document.createElement("div"), c = it.caja;
-    m.className = "esc-marca";
-    Object.assign(m.style, { left: c.x - 0.4 + "%", top: c.y - 0.5 + "%", width: c.w + 0.8 + "%", height: c.h + 1 + "%" });
-    hoja.appendChild(m);
+    const m = pintarMarcas(it);
+    if (!m) return;
     const visor = hoja.parentElement;
     visor.scrollTo({ left: m.offsetLeft - visor.clientWidth / 2, top: m.offsetTop - visor.clientHeight / 2 });
   }
@@ -740,7 +837,13 @@
 
   $("escInforme").addEventListener("focusin", (e) => { if (informe && informe.items && e.target.dataset.item) verEnDocumento(informe.items[e.target.dataset.item]);
     const g = informe && informe.despachos && informe.despachos.grupos[e.target.dataset.desp || e.target.dataset.cliente];
-    if (g) verEnDocumento(g.ver[e.target.dataset.prod] || g.ver.ECOPAIS || g.ver.DIESEL);
+    if (g) verGrupo(g, e.target.dataset.prod);
+  });
+  // Sin quitar el cursor de la casilla que se está revisando.
+  $("escValores").addEventListener("mousedown", (e) => e.preventDefault());
+  $("escValores").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-valor]");
+    if (b) verEnDocumento(marcados[b.dataset.valor], marcados);
   });
   $("escInforme").addEventListener("input", (e) => { if (e.target.dataset.desp) sumarDespachos(); if (informe && informe.items) pintarVeredicto(); });
   $("escInforme").addEventListener("change", (e) => {
@@ -751,9 +854,26 @@
     e.target.parentElement.querySelector("small").textContent = "";
     // Se recuerda la elección para el próximo documento.
     if (e.target.value) FISC.aprender(g.id, e.target.value);
+    repasarDespachos();
     pintarVeredicto();
   });
   $("escInforme").addEventListener("click", (e) => {
+    const bien = e.target.closest("[data-bien]");
+    if (bien) {
+      const g = informe.despachos.grupos[bien.dataset.bien], p = bien.dataset.de;
+      e.preventDefault();
+      if (p) (g.comprobado = g.comprobado || {})[p] = true;
+      else {
+        const sel = $("escInforme").querySelector(`[data-cliente="${bien.dataset.bien}"]`);
+        g.visto = true;
+        sel.classList.remove("inf-duda");
+        if (sel.value) FISC.aprender(g.id, sel.value);
+        bien.parentElement.textContent = "";
+      }
+      repasarDespachos();
+      pintarVeredicto();
+      return;
+    }
     if (e.target.id === "infGuardar") guardarInforme();
     if (e.target.id === "infCancelar") quitar();
   });

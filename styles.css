@@ -149,9 +149,16 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
 
 /* Informe leído: documento arriba y valores para revisar */
 .esc-panel.informe { position: static; }
-.esc-panel.informe .esc-visor { position: sticky; top: 8px; z-index: 5; max-height: 34vh; box-shadow: var(--shadow); }
+.esc-panel.informe .esc-marco { position: sticky; top: 8px; z-index: 5; background: #fff; box-shadow: var(--shadow); border-radius: 8px; }
+.esc-panel.informe .esc-visor { max-height: 34vh; }
+.esc-valores { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; font-size: 12px; color: var(--navy); }
+.esc-valores.hidden { display: none; }
+.esc-valores button { padding: 5px 10px; border: 1px solid #c62828; border-radius: 999px; background: #fff; color: #c62828; font: inherit; font-weight: 700; cursor: pointer; }
+.esc-valores button.actual { background: #c62828; color: #fff; }
+.enlace { padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; background: #fff; color: var(--navy); font: inherit; font-weight: 700; cursor: pointer; }
 .esc-panel.informe h3 { margin: 20px 0 10px; color: var(--navy); }
 .esc-marca { position: absolute; border: 2px solid #c62828; border-radius: 4px; background: #c6282818; pointer-events: none; }
+.esc-marca.actual { border-width: 3px; background: #c6282838; }
 .field input.inf-ok { border-color: #1b8a5a; }
 .field input.inf-duda { border-color: #d89b2b; background: #fff8ea; }
 #escInforme input { scroll-margin-top: 40vh; }

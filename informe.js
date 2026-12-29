@@ -290,6 +290,11 @@
     return probar(0);
   }
 
+  /** Filas de la lista de ventas cuyos galones no se distinguieron: el lector las vuelve a leer ampliadas. */
+  function filasDudosas(hoja) {
+    return leerVentas([hoja]).filas.filter((f) => f.cod && !f.lecturas.some((n) => posible(n, f.prod)));
+  }
+
   function leerVentas(hojas) {
     const filas = [], totales = { ECOPAIS: [], DIESEL: [] };
     const control = (t) => (limpio(t).match(/(?:^|\D)(\d{8})$/) || limpio(t).match(/^(\d{8})/) || [])[1];
@@ -304,6 +309,11 @@
     };
     hojas.forEach((h) => {
       const deTira = h.tira.map(partir).filter(Boolean), deTexto = h.lineas.map((l) => Object.assign(partir(l) || {}, { l, y: lineaMedia(l) }));
+      // Segunda lectura de las filas dudosas.
+      deTira.concat(deTexto).forEach((x) => {
+        const e = x.ic && (h.extra || []).find((q) => Math.abs(q.y - x.y) < 0.6);
+        if (e) x.g = { p: e.caja, n: e.n };
+      });
       const usadas = new Set();
       // Las columnas de texto se ubican desde donde empieza el código de control (mide 5,4 % del ancho): la hoja puede venir corrida.
       const inicios = deTira.concat(deTexto.filter((x) => x.ic)).map((x) => x.ic.x);
@@ -320,6 +330,7 @@
         if (!g && !base.cod) return; // filas vacías del final (#N/D)
         const der = g ? g.p.x + g.p.w : 0;
         filas.push({
+          y: base.y, alto: base.ic.h, fin: base.ic.x,
           pag: h.pag, ctrl: base.ctrl, cod: (a && a.cod) || (b && b.cod) || "", nombre, com, caja: g ? g.p : base.ic,
           prod: g ? (base.ic.x - der > 10 ? "ECOPAIS" : "DIESEL") : "",
           lecturas: Array.from(new Set([a && a.g && a.g.n, b && b.g && b.g.n].filter(Boolean)))
@@ -421,6 +432,21 @@
   }
 
   /** destinos: [{ clave, tipo, nombre, com, transferencia, filas }] */
+  // Clientes cuyo nombre solo cambia en un palito ("II" / "III"): los distingue el código impreso.
+  const CODIGOS = { 13010056: "REINA DEL CISNE 2", 13010421: "REINA DEL CISNE III" };
+
+  /** A qué cliente va cada código. El código manda; si sus filas traen nombres distintos, queda por confirmar. */
+  function porCodigoCliente(xs, id, destinos, aprendidos) {
+    const fijo = (aprendidos && aprendidos[id] && destinos.find((d) => d.clave === aprendidos[id])) || (CODIGOS[id] && destinos.find((d) => d.nombre.trim().toUpperCase() === CODIGOS[id]));
+    if (fijo) return { d: fijo, seguro: true, fijo: true };
+    const votos = {};
+    xs.forEach(({ r }) => { if (r.d) { const v = votos[r.d.clave] = votos[r.d.clave] || { r, n: 0 }; v.n += r.seguro ? 1 : 0.4; if (r.seguro) v.r = r; } });
+    const orden = Object.values(votos).sort((a, b) => b.n - a.n);
+    if (!orden.length) return { d: null, seguro: false };
+    const choca = orden.filter((v) => v.r.seguro).length > 1;
+    return { d: orden[0].r.d, seguro: orden[0].r.seguro && !choca, motivo: choca ? "El mismo código sale con dos nombres: revise el cliente" : "" };
+  }
+
   function interpretarDespachos(hojas, destinos, aprendidos) {
     const de = (t) => hojas.filter((h) => h.tipo === t);
     if (!de("ventas").length && !de("despachos").length) return null;
@@ -441,53 +467,84 @@
       const k = (/ETANOL|EXTRA/.test(m) ? "ECOPAIS" : "DIESEL") + (/INDU|PETR|ELEC/.test(m) ? "_IND" : "");
       cons[k] = (cons[k] || 0) + x.n;
     }));
+    const impreso = v.totales.DIESEL.slice();
     ["ECOPAIS", "DIESEL"].forEach((p) => { if (cons[p]) v.totales[p].push(cons[p] + (cons[p + "_IND"] || 0)); });
 
     const cuadra = {};
     const NOMBRE = { ECOPAIS: "Ecopaís", DIESEL: "diésel" };
+    const avisar = (tipo, t, prod) => avisos.push({ tipo, t, prod });
+    const quien = (f) => (f.ctrl || "?") + (f.nombre ? " (" + f.nombre.replace(/[^\p{L}\d)]+$/u, "") + ")" : "");
     [["v", v, "ventas"], ["t", t, "transferencias"]].forEach(([k, lote, que]) => ["ECOPAIS", "DIESEL"].forEach((p) => {
       cuadra[k + p] = cuadrar(lote.filas, p, lote.totales[p]);
-      const s = suma(lote.filas.filter((f) => f.prod === p).map((f) => f.gal));
-      if (!cuadra[k + p]) avisos.push("Las " + que + " de " + NOMBRE[p] + " suman " + s + (lote.totales[p].length ? " y el total impreso es " + lote.totales[p][0] : " y no se pudo leer el total") + ": revise las casillas marcadas.");
     }));
+    // Una sola fila sin galones y un solo producto que no suma: lo que falta para el total es esa fila.
     const sin = v.filas.filter((f) => !f.prod);
-    if (sin.length) avisos.push("Sin galones legibles, control n.º " + sin.map((f) => f.ctrl || "?").join(", ") + ".");
+    const cojos = ["ECOPAIS", "DIESEL"].filter((p) => !cuadra["v" + p]);
+    if (sin.length === 1 && cojos.length === 1) {
+      const p = cojos[0], s = suma(v.filas.filter((f) => f.prod === p).map((f) => f.gal));
+      const falta = v.totales[p].map((x) => x - s).find((x) => x < 20000 && posible(x, p));
+      if (falta) {
+        Object.assign(sin[0], { prod: p, gal: falta, duda: true, deducido: true });
+        cuadra["v" + p] = true;
+        avisar("deducido", "No se distinguieron los galones del control n.º " + quien(sin[0]) + ". Por el total del documento serían " + falta + " de " + NOMBRE[p] + ": compruébelo en el papel.");
+      }
+    }
+    [["v", v, "ventas"], ["t", t, "transferencias"]].forEach(([k, lote, que]) => ["ECOPAIS", "DIESEL"].forEach((p) => {
+      const s = suma(lote.filas.filter((f) => f.prod === p).map((f) => f.gal));
+      if (!cuadra[k + p]) avisar("suma", "Las " + que + " de " + NOMBRE[p] + " suman " + s + (lote.totales[p].length ? " y el total impreso es " + lote.totales[p][0] : " y no se pudo leer el total") + ": compare los galones con el papel.", p);
+    }));
+    const ilegibles = v.filas.filter((f) => !f.prod);
+    if (ilegibles.length) avisar("control", "Sin galones legibles, control n.º " + ilegibles.map(quien).join(", ") + ".");
     const cs = v.filas.map((f) => f.ctrl).filter(Boolean), huecos = [];
     for (let n = Math.min(...cs); n < Math.max(...cs); n++) if (!cs.includes(n)) huecos.push(n);
-    if (huecos.length > v.filas.length - cs.length) avisos.push("No se leyó el control n.º " + huecos.slice(0, 10).join(", ") + ".");
+    if (huecos.length > v.filas.length - cs.length) avisar("control", "No se leyó el control n.º " + huecos.slice(0, 10).join(", ") + ".");
 
     // Un viaje por fila, agrupado por cliente. El mismo código comparte destino.
     const grupos = [];
     const porCodigo = {};
-    v.filas.concat(t.filas).filter((f) => f.prod).forEach((f) => {
+    v.filas.concat(t.filas).filter((f) => f.prod || f.cod).forEach((f) => {
       const id = f.transferencia ? "t:" + piezas(f.nombre).join(" ") : f.cod || "n:" + piezas(f.nombre).join(" ");
-      let r = buscarDestino(f, destinos);
-      const sabido = aprendidos && aprendidos[id] && destinos.find((d) => d.clave === aprendidos[id]);
-      if (sabido) r = { d: sabido, seguro: true };
-      (porCodigo[id] = porCodigo[id] || []).push({ f, r });
+      (porCodigo[id] = porCodigo[id] || []).push({ f, r: buscarDestino(f, destinos) });
     });
-    Object.entries(porCodigo).forEach(([id, xs]) => {
-      const mejor = (xs.find((x) => x.r.seguro) || xs.find((x) => x.r.d) || xs[0]).r;
-      // Código mal leído: si el nombre apunta a otro destino seguro, manda el nombre.
-      xs.forEach(({ f, r }) => {
-        const usar = r.seguro ? r : mejor;
-        const clave = usar.d ? usar.d.clave : "?" + id;
+    const codigos = Object.entries(porCodigo).map(([id, xs]) => ({ id, xs, r: porCodigoCliente(xs, id, destinos, aprendidos) }));
+    codigos.forEach(({ id, xs, r }) => {
+      // Dos códigos claramente distintos no son el mismo cliente: se dejan aparte para que se confirmen.
+      const otro = r.d && !r.fijo && codigos.find((c) => c.id !== id && c.r.d === r.d && /^\d{8}$/.test(c.id + "") && /^\d{8}$/.test(id) && (cambios(c.id, id) > 1 || (c.xs.length > 1 && xs.length > 1)));
+      const clave = (r.d ? r.d.clave : "?" + id) + (otro ? "#" + id : "");
+      const seguro = r.seguro && !otro;
+      xs.forEach(({ f }) => {
         let g = grupos.find((x) => x.clave === clave);
-        if (!g) grupos.push(g = { clave, id, destino: usar.d, seguro: true, nombre: f.nombre, com: f.com, transferencia: !!f.transferencia, viajes: { ECOPAIS: [], DIESEL: [] }, ok: { ECOPAIS: true, DIESEL: true }, ver: {} });
-        g.seguro = g.seguro && usar.seguro;
+        if (!g) grupos.push(g = { clave, id, destino: r.d, seguro: true, motivo: "", nombre: f.nombre, nombres: [], com: f.com, transferencia: !!f.transferencia, viajes: { ECOPAIS: [], DIESEL: [] }, ok: { ECOPAIS: true, DIESEL: true }, deducido: {}, ver: { ECOPAIS: [], DIESEL: [] } });
+        g.seguro = g.seguro && seguro;
+        g.nombres.push(f.nombre);
+        if (!seguro) g.motivo = g.motivo || r.motivo || (otro ? "Otro código (" + otro.id + ") sale con este mismo nombre: revise el cliente" : "");
+        const donde = { pag: f.pag, caja: f.caja, gal: f.gal || "" };
+        if (!f.prod) { // fila sin galones: se marca donde falta
+          ["ECOPAIS", "DIESEL"].forEach((p) => { if (!cuadra["v" + p]) { g.ok[p] = false; g.ver[p].push(donde); } });
+          return;
+        }
         g.viajes[f.prod].push(f.gal);
-        if (!g.ver[f.prod]) g.ver[f.prod] = { pag: f.pag, caja: f.caja };
-        if (!cuadra[(f.transferencia ? "t" : "v") + f.prod] && (f.duda || !v.filas.concat(t.filas).some((q) => q.prod === f.prod && q.duda))) g.ok[f.prod] = false;
+        g.ver[f.prod].push(donde);
+        if (f.deducido) g.deducido[f.prod] = true;
+        // Si no suma, se marcan las filas dudosas; si no hay ninguna, no se da por comprobada ninguna (null).
+        if (!cuadra[(f.transferencia ? "t" : "v") + f.prod] && g.ok[f.prod] !== false) g.ok[f.prod] = f.duda ? false : null;
       });
+    });
+    // El nombre que se muestra es el de la fila mejor leída.
+    grupos.forEach((g) => {
+      if (!g.destino) return;
+      const nota = (n) => parecidoNombre(piezas(n), g.destino.nombre);
+      g.nombre = g.nombres.sort((x, y) => nota(y) - nota(x))[0];
     });
     // Comprobación del reparto: el diésel de clientes industriales tiene su propio total.
     if (cons.DIESEL_IND) {
       const ind = suma(grupos.filter((g) => g.destino && g.destino.tipo === "industriales").map((g) => suma(g.viajes.DIESEL)));
-      if (ind !== cons.DIESEL_IND) avisos.push("El diésel industrial suma " + ind + " y el consolidado dice " + cons.DIESEL_IND + ": revise a qué cliente se asignó cada despacho.");
+      // Si el consolidado se leyó mal, vale la diferencia entre el total impreso de ventas y el diésel no industrial.
+      if (ind !== cons.DIESEL_IND && !impreso.some((x) => x - cons.DIESEL === ind)) avisar("industrial", "El diésel industrial suma " + ind + " y el consolidado dice " + cons.DIESEL_IND + ": revise a qué cliente se asignó cada despacho.");
     }
     return { fecha, grupos, avisos, sumas: { cons, v: v.totales, t: t.totales }, filas: v.filas.concat(t.filas) };
   }
 
-  const api = { tipoHoja, interpretar, interpretarDespachos, entero };
+  const api = { tipoHoja, filasDudosas, posible, interpretar, interpretarDespachos, entero };
   if (typeof module !== "undefined") module.exports = api; else window.INFORME = api;
 })();
