@@ -16,8 +16,7 @@ window.APP_NOMBRES = (() => {
   const producto = (grupo) => /PRE-MEZCLA/.test(grupo) ? "PREMEZCLA" : /ETANOL$/.test(grupo) ? "ETANOL" : /DIESEL$/.test(grupo) ? "DIESEL P." : "ECOPAIS";
   const INI = "STOCK INICIAL VOLUMEN POR AFORO OPERATIVO (GLN)", AFO = "VOLUMEN DE PRODUCTO INGRESADO AL DEPOSITO LA TOMA VOLUMEN AFORADO DE TANQUES";
   const EXI = "VOLUMEN TOTAL DE PRODUCTO EN EXISTENCIA (GLN)", DAF = "DESPACHO AFORADO DE TANQUES", FIN = "STOCK FINAL (GLN)";
-  const TI = "Temperatura inicial °F", TF = "Temperatura Final °F", RES = "RESPONSABLES x TURNO";
-  const PI = "Temperatura inicial Promedio °F", PF = "Temperatura Final Promedio °F", DT = "Diferencia Temperatura Promedio °F";
+  const RES = "RESPONSABLES x TURNO";
   const CAL = "Cálculos del día";
 
   // Las columnas van en el orden del Excel: así se muestran.
@@ -50,8 +49,7 @@ window.APP_NOMBRES = (() => {
       K: [DAF, "ECOPAIS"], L: [DAF, "PREMEZCLA"], M: [DAF, "DIESEL P"], N: [DAF, "ETANOL"],
       O: [FIN, "PREMEZCLA"], P: [FIN, "DIESEL P"], Q: [FIN, "ETANOL"],
       R: ["DIFERENCIAS", "PREMEZCLA"], S: ["DIFERENCIAS", "DIESEL P"], T: ["DIFERENCIAS", "ETANOL"],
-      V: [TI, "TQ1"], W: [TI, "TQ2"], X: [TI, "TQ3"], Y: [TI, "TQ4"], Z: [TF, "TQ1"], AA: [TF, "TQ2"], AB: [TF, "TQ3"], AC: [TF, "TQ4"],
-      AD: [PI, "PREMEZCLA"], AE: [PI, "DIESEL"], AF: [PF, "PREMEZCLA"], AG: [PF, "DIESEL"], AH: [DT, "PREMEZCLA"], AI: [DT, "DIESEL"],
+      // Las temperaturas (V a AI) no se muestran: en el depósito no se ingresan.
       AJ: [RES, "RECEPCION"], AK: [RES, "DESPACHO"], AL: [RES, "MOPRO"]
     } },
     // La columna P no tiene encabezado en el Excel: conserva el nombre del programa, igual que la tarjeta "Cálculos del día".

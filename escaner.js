@@ -452,42 +452,41 @@
     const diario = r.valores.length > 0;
     const items = !diario ? [] : r.valores.concat(r.faltan.map((x) => Object.assign({ mano: true, falta: true, valor: "" }, x)), A_MANO(r).map((x) => Object.assign({ mano: true, valor: "" }, x)));
     r.items = items;
-    const casilla = (it, c, reg, sin) => {
+    const cerrado = (f) => !FISC.registro(f, "existencias");
+    const casilla = (it, c, conFecha) => {
+      const reg = FISC.registro(it.fecha, it.seccion) || {};
       let prev = reg[it.campo];
       if (it.parte !== undefined) prev = Array.isArray(prev) ? prev[it.parte] : "";
       it.prev = prev === "" || prev == null ? "" : Number(prev);
       const nota = it.falta ? "⚠ No se pudo leer: escríbalo" : it.obligatorio ? (it.prev === "" ? "Obligatorio: escríbalo para poder guardar" : "No viene impreso") : it.recepcion ? "No salió en el informe: escríbalo solo si hubo" : it.mano ? "No viene impreso: escríbalo" : it.ok ? "✓ Comprobado" : "⚠ Revise con el documento";
-      return `<label class="field"><span>${escH(c.etiqueta)}${it.parte === undefined ? "" : " · tanque " + (it.parte + 1)}</span>
-          <input type="number" step="any" inputmode="decimal" data-item="${items.indexOf(it)}" class="${it.falta ? "inf-duda" : it.mano ? "" : it.ok ? "inf-ok" : "inf-duda"}" value="${escH(it.valor)}" ${sin ? "disabled" : ""}>
+      return `<label class="field"><span>${escH(c.etiqueta)}${it.parte === undefined ? "" : " · tanque " + (it.parte + 1)}${conFecha && it.fecha !== r.fecha ? " · " + fechaCorta(it.fecha) : ""}</span>
+          <input type="number" step="any" inputmode="decimal" data-item="${items.indexOf(it)}" class="${it.falta ? "inf-duda" : it.mano ? "" : it.ok ? "inf-ok" : "inf-duda"}" value="${escH(it.valor)}" ${cerrado(it.fecha) ? "disabled" : ""}>
           <small>${nota}${it.prev !== "" && it.prev !== it.valor ? " · Guardado: <strong>" + escH(it.prev) + "</strong>" : ""}</small></label>`;
     };
-    // Lo que no se ingresa aquí se ve igual, con lo que tiene la hoja en este momento.
-    const soloVer = (c, reg) => `<div class="field solo-ver"><span>${escH(c.etiqueta)}</span><output>${escH(FISC.formato(reg[c.id], c.formato))}</output>
-          <small>${c.calculado ? "Fórmula: se actualiza al guardar" : FISC.formato(reg[c.id]) === "—" ? "Vacío en la hoja" : "Ya guardado en la hoja"}</small></div>`;
-    // todas: también las casillas que no se ingresan. El día siguiente solo lleva el stock inicial.
-    const bloque = (titulo, fecha, todas) => {
-      const sin = !FISC.registro(fecha, "existencias");
+    // Las fórmulas no se envían: las calcula la hoja al guardar, por eso no se muestra el valor de antes.
+    const soloVer = (c, reg) => `<div class="field solo-ver"><span>${escH(c.etiqueta)}</span><output>${c.calculado ? "—" : escH(FISC.formato(reg[c.id], c.formato))}</output>
+          <small>${c.calculado ? "Se actualizará" : FISC.formato(reg[c.id]) === "—" ? "Vacío en la hoja" : "Ya guardado en la hoja"}</small></div>`;
+    // Una tarjeta por grupo: el stock inicial es del día siguiente y lleva su fecha; lo demás es del día del informe.
+    const hojasInforme = () => {
       const hojas = FISC.secciones().map((sec) => {
-        const reg = FISC.registro(fecha, sec.id) || {};
+        const reg = FISC.registro(r.fecha, sec.id) || {};
+        const de = (c) => items.filter((it) => it.seccion === sec.id && it.campo === c.id).sort((a, b) => (a.parte || 0) - (b.parte || 0));
         const tarjetas = sec.tarjetas.map((t) => {
-          const grupos = t.grupos.map((g) => {
-            const h = g.columnas.map((c) => {
-              const suyos = items.filter((it) => it.fecha === fecha && it.seccion === sec.id && it.campo === c.id).sort((a, b) => (a.parte || 0) - (b.parte || 0));
-              return suyos.length ? suyos.map((it) => casilla(it, c, reg, sin)).join("") : todas ? soloVer(c, reg) : "";
-            }).join("");
-            return h && (g.titulo === t.titulo ? "" : `<h5>${escH(g.titulo)}</h5>`) + `<div class="group-grid">${h}</div>`;
-          }).join("");
-          return grupos && `<article class="tarjeta"><h4>${escH(t.titulo)}</h4>${grupos}</article>`;
+          const otroDia = t.grupos.every((g) => g.columnas.every((c) => de(c).some((it) => it.fecha === r.manana)));
+          const grupos = t.grupos.map((g) => (g.titulo === t.titulo ? "" : `<h5>${escH(g.titulo)}</h5>`) +
+            `<div class="group-grid">${g.columnas.map((c) => de(c).map((it) => casilla(it, c, !otroDia)).join("") || soloVer(c, reg)).join("")}</div>`).join("");
+          return `<article class="tarjeta"><h4>${escH(t.titulo)}${otroDia ? " · " + fechaCorta(r.manana) : ""}</h4>${grupos}</article>`;
         }).join("");
         return tarjetas && `<h4 class="hoja-titulo">${escH(sec.titulo)}</h4><div class="tarjetas">${tarjetas}</div>`;
       }).join("");
-      return `<h3>${titulo} · ${fechaCorta(fecha)}</h3>${sin ? '<div class="notice">Ese día no está abierto para registrar en el Google Sheet: no se guardará.</div>' : ""}${hojas}`;
+      const avisos = [r.fecha, r.manana].filter(cerrado).map((f) => `<div class="notice">El ${fechaCorta(f)} no está abierto para registrar en el Google Sheet: lo de ese día no se guardará.</div>`).join("");
+      return `<h3>Informe · ${fechaCorta(r.fecha)}</h3><p class="muted-small">El stock inicial y el flotante son del ${fechaCorta(r.manana)}.</p>${avisos}${hojas}`;
     };
     const dudas = r.valores.filter((v) => !v.ok).length;
     $("escInforme").innerHTML = `
       <div id="infVeredicto" role="status"></div>
       ${r.avisos.map((a) => `<div class="notice">⚠️ ${escH(a)}</div>`).join("")}
-      ${diario ? bloque("Movimientos", r.fecha, true) + bloque("Stock inicial", r.manana, false) : ""}
+      ${diario ? hojasInforme() : ""}
       ${r.despachos ? htmlDespachos(r) : ""}
       <div class="form-actions">
         <button id="infGuardar" class="button button-primary" type="button" ${[r.fecha, r.manana].some((f) => f && FISC.registro(f, "existencias")) ? "" : "disabled"}>Guardar todo</button>
