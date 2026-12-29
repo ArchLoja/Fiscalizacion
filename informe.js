@@ -545,6 +545,6 @@
     return { fecha, grupos, avisos, sumas: { cons, v: v.totales, t: t.totales }, filas: v.filas.concat(t.filas) };
   }
 
-  const api = { tipoHoja, filasDudosas, posible, interpretar, interpretarDespachos, entero };
+  const api = { tipoHoja, filasDudosas, posible, interpretar, interpretarDespachos, comercial, entero };
   if (typeof module !== "undefined") module.exports = api; else window.INFORME = api;
 })();

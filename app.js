@@ -244,6 +244,7 @@
     pintarRango();
     if (state.vista === "registro") renderRegistro();
     else if (state.vista === "nuevo") renderNuevo();
+    else if (state.vista === "extraer") renderExtraer();
     else if (state.vista === "dia") renderDia();
     else if (state.vista === "gasolineras" || state.vista === "industriales") renderBuscarCabecera();
     else if (state.vista === "actas") renderActas();
@@ -299,7 +300,7 @@
   }
 
   function claveRegistro() {
-    const caja = state.vista === "nuevo" ? "nue" : "reg";
+    const caja = { nuevo: "nue", extraer: "ext" }[state.vista] || "reg";
     const k = $(caja + "Key").value.trim();
     if (!k) { aviso("Escriba la clave de registro.", true); $(caja + "Key").focus(); return ""; }
     if ($(caja + "Remember").checked) store.set("clave", k); else store.del("clave");
@@ -360,7 +361,7 @@
     } else {
       datos.industriales.forEach((e) => {
         lista.push({
-          key: "i" + e.fila, nombre: e.nombre, com: e.comercializadora, transferencia: false,
+          key: "i" + e.fila, nombre: e.nombre, com: e.comercializadora, segmento: e.segmento, transferencia: false,
           sub: [e.ruc && "RUC " + e.ruc, e.comercializadora, e.segmento, e.canton].filter(Boolean).join(" · "),
           buscar: norm([e.nombre, e.ruc, e.comercializadora, e.segmento, e.canton, e.provincia, e.autorizacion].join(" ")),
           filas: { ECOPAIS: e.fila, DIESEL: e.fila }, dias: e.dias
@@ -446,6 +447,68 @@
     if (!clave) return;
     const ok = await enviar({ accion: "cerrarMes", clave, mes: a.clave }, $("closeMonthButton"), a.titulo + " cerrado. Ya puede registrar el mes nuevo.");
     if (ok) render();
+  }
+
+  /* ---------------- EXTRAER INFORMES ---------------- */
+
+  const INFORMES = [["existencias", "(1) Existencias", "EXISTENCIAS"], ["ecopais", "(4) Mov.Ecopais", "MOV. ECOPAIS"],
+    ["gasolineras", "(6) Dato diario", "DATO DIARIO"], ["industriales", "(7) Industrial", "DESPACHO INDUSTRIAL"]];
+
+  function renderExtraer() {
+    const d = state.datos, inp = $("extFecha"), dias = diasDelMes(d);
+    inp.min = dias[0];
+    inp.max = dias[dias.length - 1];
+    if (!dias.includes(inp.value)) inp.value = limitarFecha(ayerYmd(), d);
+    const f = inp.value, [y, m, n] = f.split("-").map(Number), sig = new Date(y, m - 1, n + 1);
+    const corta = (a, b, c) => [String(c).padStart(2, "0"), String(b).padStart(2, "0"), a].join("-");
+    const hayDatos = (id) => {
+      if (d[id]) return d[id].some((e) => { const v = e.dias[f]; return v && (Array.isArray(v) ? v.length : suma(v.ECOPAIS) + suma(v.DIESEL)); });
+      const reg = (d.registros[id] && d.registros[id][f]) || {}, sec = d.esquema.find((s) => s.id === id);
+      return sec.campos.some((c) => tieneValor(reg[c.id]));
+    };
+    const quitadas = Array.from($("extHojas").querySelectorAll("input:not(:checked)"), (i) => i.value);
+    $("extHojas").innerHTML = INFORMES.map(([id, titulo, archivo]) => {
+      const fecha = id === "existencias" ? corta(sig.getFullYear(), sig.getMonth() + 1, sig.getDate()) : corta(y, m, n);
+      return `<label><input type="checkbox" value="${id}"${quitadas.includes(id) ? "" : " checked"}><span><strong>${titulo}</strong>
+        <small>${archivo} ${fecha}.xlsx${id === "existencias" ? " · lleva la fecha del stock inicial, el día siguiente" : ""}${hayDatos(id) ? "" : ' · <span class="bad-text">sin datos registrados ese día</span>'}</small></span></label>`;
+    }).join("");
+  }
+
+  function descargar(nombre, base64) {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nombre;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  async function extraer() {
+    if (state.ocupado || !state.datos) return;
+    const fecha = $("extFecha").value, elegidas = Array.from($("extHojas").querySelectorAll("input:checked"), (i) => i.value);
+    if (!elegidas.length) { aviso("Elija al menos una hoja.", true); return; }
+    if (!navigator.onLine) { aviso("Sin conexión: no se puede extraer ahora.", true); return; }
+    const clave = claveRegistro();
+    if (!clave) return;
+    const boton = $("extBoton"), listas = [];
+    state.ocupado = boton.disabled = true;
+    try {
+      for (const id of elegidas) {
+        $("extEstado").textContent = "Preparando " + INFORMES.find((x) => x[0] === id)[1] + "… (" + (listas.length + 1) + " de " + elegidas.length + ")";
+        const r = await apiPost({ accion: "extraer", clave, fecha, hoja: id });
+        descargar(r.nombre, r.contenido);
+        listas.push(r.nombre);
+      }
+      $("extEstado").textContent = "Descargado: " + listas.join(", ") + ".";
+    } catch (err) {
+      $("extEstado").textContent = listas.length ? "Se descargó solo: " + listas.join(", ") + "." : "No se descargó nada.";
+      aviso(/^Acción no reconocida/.test(err.message) ? "Falta actualizar el código de Apps Script en el Google Sheet." : err.message, true);
+    } finally {
+      state.ocupado = boton.disabled = false;
+    }
   }
 
   /* ---------------- BLOQUE DE FECHAS (consultas) ---------------- */
@@ -688,6 +751,8 @@
     $("nuevoCampos").addEventListener("change", (e) => { if (e.target.name === "comercializadora" && $("nuevoTipo").value === "industriales") pintarSegmentos(); });
     $("nuevoForm").addEventListener("submit", (e) => { e.preventDefault(); guardarNuevo(); });
     $("closeMonthButton").addEventListener("click", cerrarMes);
+    $("extFecha").addEventListener("change", () => { $("extEstado").textContent = ""; if (state.datos) renderExtraer(); });
+    $("extForm").addEventListener("submit", (e) => { e.preventDefault(); extraer(); });
 
     document.querySelectorAll("[data-rango]").forEach((caja) => {
       caja.innerHTML = `<label class="field"><span>Desde</span><input type="date" data-extremo="desde"></label>
@@ -717,7 +782,7 @@
   async function iniciar() {
     eventos();
     const k = store.get("clave");
-    if (k) ["reg", "nue"].forEach((c) => { $(c + "Key").value = k; $(c + "Remember").checked = true; });
+    if (k) ["reg", "nue", "ext"].forEach((c) => { $(c + "Key").value = k; $(c + "Remember").checked = true; });
     pintarEstado();
     if (!apiConfigurada()) {
       $("homeView").insertAdjacentHTML("afterbegin", '<div class="notice">Falta pegar la URL /exec de Apps Script en <strong>config.js</strong>.</div>');
@@ -767,7 +832,7 @@
     destinos: (f) => {
       const d = datosDe(f) || state.activo;
       return ["gasolineras", "industriales"].flatMap((tipo) => destinos(tipo, d).map((x) => ({
-        clave: tipo + ":" + x.etiqueta, tipo, nombre: x.nombre, com: x.com, transferencia: x.transferencia,
+        clave: tipo + ":" + x.etiqueta, tipo, nombre: x.nombre, com: x.com, segmento: x.segmento || "", transferencia: x.transferencia,
         etiqueta: x.etiqueta, filas: x.filas, dia: x.dias[f] || {}
       })));
     },

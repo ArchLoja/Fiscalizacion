@@ -565,7 +565,42 @@
       ${["Gasolineras", "Transferencias", "Clientes industriales"].map((t) => {
         const gs = d.grupos.filter((g) => tipoDe(g) === t).sort((a, b) => a.seguro - b.seguro);
         return gs.length ? `<fieldset class="group"><legend>${t} (${gs.length})</legend>${gs.map(tarjeta).join("")}</fieldset>` : "";
-      }).join("")}`;
+      }).join("")}
+      <div id="infResumen"></div>`;
+  }
+
+  // Código y nombre de cada comercializadora, como salen impresos en el documento.
+  const COMERCIALIZADORAS = { EP: ["01", "PETROECUADOR"], PYS: ["02", "PETRÓLEOS Y SERVICIOS"], PETROLRIOS: ["08", "PETROLRIOS"], PRIMAX: ["19", "PRIMAX"], SERVIOIL: ["20", "SERVIOIL"], PDV: ["22", "PDV"], VEPAMIL: ["30", "VEPAMIL"],
+    PETROCEANO: ["35", "PETROCEANO"], MASGAS: ["53", "MASGAS"], SECSA: ["61", "SECSA"], CORPETROLSA: ["72", "CORPETROLSA"], PARCESHI: ["83", "PARCESHI"], CLYAN: ["91", "CLYAN WORLD"], TERPEL: ["96", "TERPEL"], FUEL: ["7009", "FUEL POWER"] };
+
+  /** Al final, lo vendido por cada comercializadora y el resumen de los despachos, con lo que hay en pantalla. */
+  function pintarResumen() {
+    const caja = $("escInforme"), coms = {}, ventas = {}, transf = {};
+    PRODS.forEach(([p]) => { ventas[p] = transf[p] = 0; });
+    informe.despachos.grupos.forEach((g, i) => {
+      const dest = informe.destinos.find((x) => x.clave === caja.querySelector(`[data-cliente="${i}"]`).value);
+      PRODS.forEach(([p, nombre], orden) => {
+        const gal = (FISC.leerSuma(caja.querySelector(`[data-desp="${i}"][data-prod="${p}"]`).value) || []).reduce((a, x) => a + x, 0);
+        if (!gal) return;
+        // Las transferencias no son ventas: van aparte, igual que en el papel.
+        if (dest ? dest.transferencia : g.transferencia) { transf[p] += gal; return; }
+        ventas[p] += gal;
+        const com = (dest && dest.com) || g.com, id = INF.comercial(com) || com.trim().toUpperCase() || "SIN COMERCIALIZADORA";
+        const c = coms[id] = coms[id] || { cod: "", nombre: id, lineas: {} };
+        if (COMERCIALIZADORAS[id]) [c.cod, c.nombre] = COMERCIALIZADORAS[id];
+        const seg = dest && dest.tipo === "industriales" ? dest.segmento || "INDUSTRIAL" : "";
+        const l = c.lineas[orden + seg] = c.lineas[orden + seg] || { etiqueta: nombre + (seg ? " · " + seg : ""), gal: 0 };
+        l.gal += gal;
+      });
+    });
+    const tarjetas = Object.values(coms).sort((a, b) => (Number(a.cod) || Infinity) - (Number(b.cod) || Infinity) || a.nombre.localeCompare(b.nombre)).map((c) =>
+      `<article class="tarjeta"><h4>${c.cod ? "(" + c.cod + ") " : ""}${escH(c.nombre)}</h4>${Object.keys(c.lineas).sort().map((k) =>
+        `<div class="kv"><span class="kv-label">${escH(c.lineas[k].etiqueta)}</span><span class="kv-value">${miles.format(c.lineas[k].gal)}</span></div>`).join("")}</article>`).join("");
+    $("infResumen").innerHTML = `<h3>Resumen · vendido por comercializadora (galones)</h3><div class="tarjetas">${tarjetas}
+      <article class="tarjeta"><h4>RESUMEN DE LOS DESPACHOS</h4><div class="tabla-resumen"><table>
+        <thead><tr><th>Producto</th><th>Ventas</th><th>Transf.</th><th>Total</th></tr></thead>
+        <tbody>${PRODS.map(([p, nombre]) => `<tr><td>${nombre}</td><td>${miles.format(ventas[p])}</td><td>${miles.format(transf[p])}</td><td><strong>${miles.format(ventas[p] + transf[p])}</strong></td></tr>`).join("")}</tbody>
+      </table></div></article></div>`;
   }
 
   /** ¿Lo que hay en pantalla de ese producto da el total impreso? */
@@ -606,6 +641,7 @@
       caja.querySelector(`[data-aviso="${i}"]`).classList.toggle("hidden", listo);
       return !listo;
     }).length;
+    pintarResumen();
   }
 
   /** Suma lo que hay en pantalla y lo compara con los totales impresos. */
