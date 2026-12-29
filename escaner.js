@@ -441,8 +441,8 @@
 
   // Lo que el informe no trae impreso: se deja la casilla para escribirlo.
   const A_MANO = (r) => [
-    { fecha: r.manana, seccion: "existencias", campo: "H" }, { fecha: r.manana, seccion: "existencias", campo: "J" },
-    { fecha: r.fecha, seccion: "ecopais", campo: "O" }
+    { fecha: r.manana, seccion: "existencias", campo: "H", obligatorio: "FLOTANTE DIESEL" }, { fecha: r.manana, seccion: "existencias", campo: "J", obligatorio: "FLOTANTE PREMEZCLA" },
+    { fecha: r.fecha, seccion: "ecopais", campo: "O", obligatorio: "ETANOL de VOLUMEN ACCULOAD" }
   ].concat(["L", "M", "N", "O", "Q", "R", "S", "T"]
     .filter((c) => !r.valores.some((v) => v.fecha === r.fecha && v.seccion === "existencias" && v.campo === c))
     .map((campo) => ({ fecha: r.fecha, seccion: "existencias", campo, recepcion: true })));
@@ -456,7 +456,7 @@
       let prev = reg[it.campo];
       if (it.parte !== undefined) prev = Array.isArray(prev) ? prev[it.parte] : "";
       it.prev = prev === "" || prev == null ? "" : Number(prev);
-      const nota = it.falta ? "⚠ No se pudo leer: escríbalo" : it.recepcion ? "No salió en el informe: escríbalo solo si hubo" : it.mano ? "No viene impreso: escríbalo" : it.ok ? "✓ Comprobado" : "⚠ Revise con el documento";
+      const nota = it.falta ? "⚠ No se pudo leer: escríbalo" : it.obligatorio ? (it.prev === "" ? "Obligatorio: escríbalo para poder guardar" : "No viene impreso") : it.recepcion ? "No salió en el informe: escríbalo solo si hubo" : it.mano ? "No viene impreso: escríbalo" : it.ok ? "✓ Comprobado" : "⚠ Revise con el documento";
       return `<label class="field"><span>${escH(c.etiqueta)}${it.parte === undefined ? "" : " · tanque " + (it.parte + 1)}</span>
           <input type="number" step="any" inputmode="decimal" data-item="${items.indexOf(it)}" class="${it.falta ? "inf-duda" : it.mano ? "" : it.ok ? "inf-ok" : "inf-duda"}" value="${escH(it.valor)}" ${sin ? "disabled" : ""}>
           <small>${nota}${it.prev !== "" && it.prev !== it.valor ? " · Guardado: <strong>" + escH(it.prev) + "</strong>" : ""}</small></label>`;
@@ -557,22 +557,37 @@
     $("infSumas").innerHTML = partes.join(" · ");
   }
 
+  /** Casillas obligatorias (FLOTANTE y ETANOL Accuload) sin escribir y que tampoco están ya en la hoja. Pinta su tarjeta de rojo. */
+  function obligatoriasVacias() {
+    const todas = Array.from($("escInforme").querySelectorAll("input[data-item]")).filter((inp) => informe.items[inp.dataset.item].obligatorio);
+    const vacias = todas.filter((inp) => !inp.disabled && inp.value.trim() === "" && informe.items[inp.dataset.item].prev === "");
+    todas.forEach((inp) => {
+      inp.classList.toggle("inf-falta", vacias.includes(inp));
+      const tarjeta = inp.closest(".tarjeta");
+      tarjeta.classList.toggle("obligatoria", vacias.some((v) => tarjeta.contains(v)));
+    });
+    return vacias;
+  }
+
+  const nombresDe = (vacias) => vacias.map((inp) => { const it = informe.items[inp.dataset.item]; return it.obligatorio + " del " + fechaCorta(it.fecha); }).join(", ");
+
   /** Dice arriba, en una frase, si lo que hay en pantalla cuadra con el escaneado o qué falta revisar. */
   function pintarVeredicto() {
     const r = informe, caja = $("escInforme"), mal = [], bien = [];
     const plural = (n, uno, varios) => n + " " + (n === 1 ? uno : varios);
-    let tocadas = 0, aMano = 0;
+    const vacias = obligatoriasVacias(), pendiente = vacias.length > 0;
+    let tocadas = 0;
     if (r.valores.length) {
-      let dudas = 0, vacias = 0;
+      let dudas = 0, sinLeer = 0;
       caja.querySelectorAll("input[data-item]").forEach((inp) => {
         const it = r.items[inp.dataset.item], vacia = inp.value.trim() === "";
+        if (it.obligatorio) return;
         if (it.recepcion) { if (!vacia) tocadas++; return; }
-        if (it.mano && !it.falta) { if (vacia && it.prev === "") aMano++; return; }
-        if (vacia) vacias++;
+        if (vacia) sinLeer++;
         else if (it.falta || Number(inp.value) !== it.valor) tocadas++;
         else if (!it.ok) dudas++;
       });
-      if (vacias) mal.push(plural(vacias, "casilla vacía", "casillas vacías"));
+      if (sinLeer) mal.push(plural(sinLeer, "casilla vacía", "casillas vacías"));
       if (dudas) mal.push(plural(dudas, "valor sin comprobar", "valores sin comprobar"));
       bien.push(plural(r.valores.length, "valor leído", "valores leídos"));
     }
@@ -598,11 +613,11 @@
     const avisos = r.avisos.length + (r.despachos ? r.despachos.avisos.length : 0);
     if (avisos) mal.push(plural(avisos, "aviso", "avisos") + " más abajo");
     const el = $("infVeredicto"), ok = !mal.length;
-    el.className = "veredicto " + (ok && !tocadas ? "bien" : "revisar");
-    el.innerHTML = (ok && !tocadas ? `<strong>✅ Todo está bien: cuadra con el escaneado</strong><span>${bien.join(" y ")}, comprobados con los totales del mismo documento.</span>`
+    el.className = "veredicto " + (pendiente ? "falta" : ok && !tocadas ? "bien" : "revisar");
+    el.innerHTML = (pendiente ? `<strong>⛔ No se puede guardar: ${vacias.length === 1 ? "falta 1 casilla" : "faltan " + vacias.length + " casillas"} por escribir</strong><span>En rojo: ${nombresDe(vacias)}. Si no hay, escriba 0.</span>` : "") +
+      (ok && !tocadas ? `<strong>${pendiente ? "Lo impreso sí cuadra con el escaneado" : "✅ Todo está bien: cuadra con el escaneado"}</strong><span>${bien.join(" y ")}, comprobados con los totales del mismo documento.</span>`
       : ok ? `<strong>✏️ Lo leído cuadra, pero usted cambió o escribió ${plural(tocadas, "casilla", "casillas")}</strong><span>Compare ${tocadas === 1 ? "esa casilla" : "esas casillas"} con el papel antes de guardar.</span>`
-      : `<strong>⚠️ Todavía no guarde: falta revisar</strong><span>${mal.join(" · ")}.</span>`) +
-      (aMano ? `<span>Falta escribir a mano ${plural(aMano, "casilla que no viene impresa", "casillas que no vienen impresas")} en el informe.</span>` : "");
+      : `<strong>⚠️ Todavía no guarde: falta revisar</strong><span>${mal.join(" · ")}.</span>`);
   }
 
   /** Arma los cambios por tipo, o devuelve un error para mostrar. */
@@ -677,6 +692,13 @@
       else (e.valores[it.campo] = e.valores[it.campo] || []).push(n);
     });
     if (mal) { estado("Hay un número no válido.", true); return; }
+    const vacias = obligatoriasVacias();
+    if (vacias.length) {
+      estado("No se guardó. Falta escribir: " + nombresDe(vacias) + ". Si no hay, escriba 0.", true);
+      vacias[0].focus({ preventScroll: true });
+      vacias[0].closest(".tarjeta").scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
     const lista = Object.values(envios).filter((e) => e.nuevo);
     if (informe.despachos) {
       const c = cambiosDespachos();
