@@ -203,7 +203,30 @@
         </div>
         <div id="extHojas" class="ext-hojas"></div>
         <div class="form-actions"><button id="extBoton" class="button button-primary" type="submit">Descargar Excel</button></div>
+        <div id="extProgreso" class="esc-progreso ext-progreso hidden">
+          <progress max="100" value="0" aria-label="Avance de la descarga"></progress><span>0 %</span>
+        </div>
         <p id="extEstado" class="muted-small" role="status"></p>
+      </form>
+
+      <form id="archForm" class="arch" autocomplete="off">
+        <h2>Listas para la ARCH</h2>
+        <p class="muted">Elija las fechas, aunque sean de varios meses. Cada lista se descarga en su propio Excel.</p>
+        <div class="form-row">
+          <label class="field"><span>Desde</span><input id="archDesde" type="date" required></label>
+          <label class="field"><span>Hasta</span><input id="archHasta" type="date" required></label>
+          <label class="field"><span>Creado por</span><input id="archNombre" type="text" maxlength="80" placeholder="Nombre y apellido"></label>
+        </div>
+        <div class="ext-hojas">
+          <label><input id="archRec" type="checkbox" checked><span><strong>Recepciones</strong><small>Lo que llegó, por terminal y producto</small></span></label>
+          <label><input id="archExi" type="checkbox" checked><span><strong>Existencias y despachos</strong><small>Diésel, premezcla y etanol de cada día</small></span></label>
+        </div>
+        <div class="form-actions"><button id="archBoton" class="button button-primary" type="submit">Descargar Excel</button></div>
+        <div id="archProgreso" class="esc-progreso ext-progreso hidden">
+          <progress max="100" value="0" aria-label="Avance de la descarga"></progress><span>0 %</span>
+        </div>
+        <p id="archEstado" class="muted-small" role="status"></p>
+        <div id="archResumen"></div>
       </form>
     </section>
 
@@ -283,6 +306,7 @@
   <script src="./config.js"></script>
   <script src="./nombres.js"></script>
   <script src="./app.js"></script>
+  <script src="./arch.js"></script>
   <script src="./informe.js"></script>
   <script src="./escaner.js"></script>
 </body>

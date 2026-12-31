@@ -474,8 +474,7 @@
     }).join("");
   }
 
-  function descargar(nombre, base64) {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  function descargar(nombre, bytes) {
     const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a");
     a.href = url;
@@ -486,6 +485,25 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
+  /**
+   * Barra de una descarga por pasos. Google no informa cuánto lleva cada paso: la barra
+   * avanza sola dentro del paso, cada vez más lento, y solo lo completa cuando termina.
+   */
+  function barra(id, pasos) {
+    const caja = $(id), prog = caja.querySelector("progress"), num = caja.querySelector("span");
+    let hechos = 0, dentro = 0;
+    const pintar = () => { prog.value = Math.floor(100 * (hechos + dentro) / pasos); num.textContent = prog.value + " %"; };
+    clearTimeout(caja._ocultar);
+    pintar();
+    caja.classList.remove("hidden");
+    const reloj = setInterval(() => { dentro += (0.9 - dentro) * 0.05; pintar(); }, 300);
+    return {
+      paso() { hechos = Math.min(pasos, hechos + 1); dentro = 0; pintar(); },
+      // Si terminó bien se deja ver el 100 % un momento.
+      fin() { clearInterval(reloj); caja._ocultar = setTimeout(() => caja.classList.add("hidden"), hechos >= pasos ? 1200 : 0); }
+    };
+  }
+
   async function extraer() {
     if (state.ocupado || !state.datos) return;
     const fecha = $("extFecha").value, elegidas = Array.from($("extHojas").querySelectorAll("input:checked"), (i) => i.value);
@@ -494,19 +512,22 @@
     const clave = claveRegistro();
     if (!clave) return;
     const boton = $("extBoton"), listas = [];
+    const avance = barra("extProgreso", elegidas.length);
     state.ocupado = boton.disabled = true;
     try {
       for (const id of elegidas) {
         $("extEstado").textContent = "Preparando " + INFORMES.find((x) => x[0] === id)[1] + "… (" + (listas.length + 1) + " de " + elegidas.length + ")";
         const r = await apiPost({ accion: "extraer", clave, fecha, hoja: id });
-        descargar(r.nombre, r.contenido);
+        descargar(r.nombre, Uint8Array.from(atob(r.contenido), (c) => c.charCodeAt(0)));
         listas.push(r.nombre);
+        avance.paso();
       }
       $("extEstado").textContent = "Descargado: " + listas.join(", ") + ".";
     } catch (err) {
       $("extEstado").textContent = listas.length ? "Se descargó solo: " + listas.join(", ") + "." : "No se descargó nada.";
       aviso(/^Acción no reconocida/.test(err.message) ? "Falta actualizar el código de Apps Script en el Google Sheet." : err.message, true);
     } finally {
+      avance.fin();
       state.ocupado = boton.disabled = false;
     }
   }
@@ -807,9 +828,15 @@
     });
   }
 
-  // Lo que necesita el lector de informes escaneados (escaner.js).
+  // Lo que necesita el lector de informes escaneados (escaner.js) y las listas de la ARCH (arch.js).
   const datosDe = (f) => [state.activo, state.anterior].find((d) => d && d.clave === f.slice(0, 7)) || null;
   window.APP_FISC = {
+    // Para las listas de la ARCH (arch.js).
+    aviso,
+    descargar,
+    barra,
+    meses: () => (state.activo && state.activo.meses) || [],
+    datosMes: (clave) => apiGet({ accion: "datos", mes: clave }),
     fondos: () => (state.activo && state.activo.fondos) || {},
     preparar: async (f) => {
       const ant = state.activo && state.activo.mesAnterior;
