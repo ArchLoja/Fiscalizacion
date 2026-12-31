@@ -4,9 +4,7 @@
  * Si se cambia un encabezado en el Excel, cámbielo también aquí.
  * Columnas de "Dif actas": la primera fila del día es Ecopaís y la segunda (@1) Diésel P.
  */
-window.APP_NOMBRES = (() => {
-  "use strict";
-
+export const NOM = (() => {
   const REC = "RECEPCIONES DESDE TERMINALES 60ºF · ";
   const ING = "INGRESOS DEPÓSITO LA TOMA ", DES = "DESPACHOS DESDE EL DEPÓSITO LA TOMA ";
   const ING_PM = "INGRESOS GASOLINA PRE-MEZCLA", DES_PM = "DESPACHOS DE GASOLINA PRE-MEZCLA";
